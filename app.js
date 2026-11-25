@@ -766,7 +766,7 @@ function demCauLuyen() {
 
 // Vẽ câu hỏi hiện tại (chỉ vẽ lại phần khung câu, không vẽ cả trang)
 const hoaAnToan = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-// Bài kiểm tra được giao: làm tuần tự — không quay lại, không nhảy câu; câu bỏ qua được hiện lại một lần ở cuối
+// Bài kiểm tra được giao: làm tuần tự — không quay lại, không nhảy câu; hết lượt thì có MỘT màn xem lại toàn bộ bài (làm câu bỏ qua, đổi đáp án) rồi mới nộp
 const kieuTuan = () => !!baiLam?.giao && baiLam.giao.loai !== "bai-tap";
 function khoiTaoLuot() {
   if (baiLam.luot) return;
@@ -774,28 +774,40 @@ function khoiTaoLuot() {
   baiLam.luot = con.length ? con : baiLam.cau.map((c, k) => k); baiLam.vong = 1;
   baiLam.buoc = 0; baiLam.viTri = baiLam.luot[0]; luuBaiLam();
 }
-function laCauCuoi() {
-  if (baiLam.buoc < baiLam.luot.length - 1) return false;
-  return baiLam.vong === 2 || baiLam.luot.every(k => baiLam.chon[k] !== null);
-}
+const laCauCuoi = () => baiLam.buoc >= baiLam.luot.length - 1;
 function tienCau(boQua) {
   if (!boQua && baiLam.chon[baiLam.viTri] === null) return;
-  if (laCauCuoi()) return nopBai();
-  let b = baiLam.buoc + 1;
-  if (b >= baiLam.luot.length) { baiLam.luot = baiLam.luot.filter(k => baiLam.chon[k] === null); baiLam.vong = 2; b = 0; }
-  baiLam.buoc = b; baiLam.viTri = baiLam.luot[b]; luuBaiLam(); veCau(); window.scrollTo(0, 0);
+  if (laCauCuoi()) { baiLam.xemLai = true; baiLam.dangSua = false; baiLam.xacNhan = false; luuBaiLam(); veCau(); window.scrollTo(0, 0); return; }
+  baiLam.buoc++; baiLam.viTri = baiLam.luot[baiLam.buoc]; luuBaiLam(); veCau(); window.scrollTo(0, 0);
+}
+// Màn xem lại (một lần, trước khi nộp): bấm số câu để xem / làm / đổi đáp án, bấm "Về danh sách" để quay lại, xong thì Nộp bài
+function moCauXemLai(k) { baiLam.viTri = k; baiLam.dangSua = true; luuBaiLam(); veCau(); window.scrollTo(0, 0); }
+function veDanhSachXemLai() { baiLam.dangSua = false; baiLam.xacNhan = false; luuBaiLam(); veCau(); window.scrollTo(0, 0); }
+function hoiNopXemLai(co) { baiLam.xacNhan = co; luuBaiLam(); veCau(); }
+function veXemLai() {
+  const khung = document.getElementById("khung-cau"), n = baiLam.cau.length, chua = baiLam.chon.map((x, k) => x === null ? k : -1).filter(k => k >= 0);
+  document.getElementById("tien-do-lam").style.width = ((n - chua.length) / n * 100) + "%";
+  document.getElementById("so-cau").textContent = "Xem lại bài";
+  khung.innerHTML = `<div class="the-trang xem-lai"><b>Xem lại bài trước khi nộp</b>
+      <p class="ghi-chu">${chua.length ? `Còn <b>${chua.length}</b> câu chưa làm (ô viền đỏ). Bấm số câu để làm hoặc xem lại.` : "Em đã làm hết các câu. Bấm số câu nếu muốn xem lại hoặc đổi đáp án."} Đây là lần xem lại duy nhất, xong thì bấm Nộp bài.</p>
+      <div class="luoi-cau">${baiLam.cau.map((c, k) => `<button class="${baiLam.chon[k] === null ? "chua-lam" : "da-lam"}" onclick="moCauXemLai(${k})">${k + 1}</button>`).join("")}</div>
+      <div class="chu-giai-cau"><span><i class="da-lam"></i>Đã làm</span><span><i class="chua-lam"></i>Chưa làm</span></div></div>
+    ${baiLam.xacNhan ? `<div class="the-trang xac-nhan-nop"><b>Nộp bài?</b><p class="ghi-chu">${chua.length ? `Em còn ${chua.length} câu chưa làm (câu ${chua.map(k => k + 1).join(", ")}). ` : ""}Nộp rồi thì không sửa được nữa.</p>
+      <div class="dieu-huong dh-tuan"><button class="btn phu" onclick="hoiNopXemLai(false)">Quay lại</button><button class="btn" onclick="nopBai(true)">Nộp bài</button></div></div>`
+    : `<div class="dieu-huong dh-tuan"><button class="btn" onclick="hoiNopXemLai(true)">Nộp bài</button></div>`}`;
 }
 function veCau() {
   const khung = document.getElementById("khung-cau");
   if (!khung || !baiLam) return;
   const tuan = kieuTuan(); if (tuan) khoiTaoLuot();
+  if (tuan && baiLam.xemLai && !baiLam.dangSua) return veXemLai();
   const i = baiLam.viTri, cau = baiLam.cau[i], goc = CAU_THEO_ID[cau.id];
   const daChon = baiLam.chon[i];
   const hienDapAn = baiLam.cheDo === "luyen" && daChon !== null;   // chế độ luyện: chọn xong hiện đáp án
   const dung = dapAnHienThi(cau);
   const n = baiLam.cau.length, daLam = baiLam.chon.filter(x => x !== null).length;
   document.getElementById("tien-do-lam").style.width = (daLam / n * 100) + "%";
-  document.getElementById("so-cau").textContent = tuan && baiLam.vong === 2 ? `Làm lại câu bỏ qua ${baiLam.buoc + 1}/${baiLam.luot.length}` : `Câu ${i + 1}/${n}`;
+  document.getElementById("so-cau").textContent = tuan && baiLam.xemLai ? `Câu ${i + 1}/${n} · xem lại` : `Câu ${i + 1}/${n}`;
   khung.innerHTML = lamToan(`
     <div class="the-trang cau-hoi">
       ${baiLam.giao || (typeof laHStk === "function" && laHStk()) ? "" : `<div class="nhan-cau"><span>${tenChuong(goc.chuong)}</span><span>${MUC_DO[goc.mucDo]}</span></div>`}
@@ -816,12 +828,13 @@ function veCau() {
     </div>
     ${baiLam.cheDo === "luyen" && !baiLam.giao ? (() => { const t = hienDapAn ? (daChon === dung ? ["dung", "Chính xác! Giỏi lắm!"] : ["sai", "Chưa đúng, đọc lời giải nhé!"]) : ["chao", "Hãy đọc kĩ câu hỏi nhé!"];
       return `<div class="mascot-nhac"><span class="bong">${t[1]}</span><img src="anh/3d/mascot-${t[0]}.webp" alt=""></div>`; })() : ""}
-    ${tuan ? `${baiLam.vong === 2 ? `<p class="ghi-chu" style="text-align:center">🔁 Các câu em đã bỏ qua — làm lại một lần cuối.</p>` : ""}
+    ${tuan && baiLam.xemLai ? `<div class="dieu-huong dh-tuan"><button class="btn" onclick="veDanhSachXemLai()">‹ Về danh sách xem lại</button></div>
+    <p class="ghi-chu" style="text-align:center">${daLam}/${n} câu đã làm · chọn hoặc đổi đáp án rồi về danh sách để nộp bài</p>` : tuan ? `
     <div class="dieu-huong dh-tuan">
-      ${daChon === null ? `<button class="btn phu" onclick="tienCau(true)">${baiLam.vong === 1 ? "Bỏ qua ⏭" : "Để trống ⏭"}</button>` : ""}
-      <button class="btn" ${daChon === null ? "disabled" : ""} onclick="tienCau(false)">${laCauCuoi() ? "Nộp bài" : "Câu sau ›"}</button>
+      ${daChon === null ? `<button class="btn phu" onclick="tienCau(true)">Bỏ qua ⏭</button>` : ""}
+      <button class="btn" ${daChon === null ? "disabled" : ""} onclick="tienCau(false)">${laCauCuoi() ? "Xem lại bài ›" : "Câu sau ›"}</button>
     </div>
-    <p class="ghi-chu" style="text-align:center">${daLam}/${n} câu đã làm · chọn đáp án rồi bấm Câu sau (không quay lại được)${baiLam.vong === 1 ? ". Chưa nghĩ ra thì bấm Bỏ qua, cuối bài sẽ hiện lại một lần." : ""}</p>` : `
+    <p class="ghi-chu" style="text-align:center">${daLam}/${n} câu đã làm · chọn đáp án rồi bấm Câu sau (không quay lại được). Chưa nghĩ ra thì bấm Bỏ qua: hết lượt em được xem lại cả bài một lần trước khi nộp.</p>` : `
     <div class="dieu-huong">
       <button class="btn phu" ${i === 0 ? "disabled" : ""} onclick="denCau(${i - 1})">‹ Câu trước</button>
       <button class="btn phu" onclick="moBangCau()">${daLam}/${n} đã làm</button>
@@ -850,10 +863,10 @@ function moBangCau() {
     <div class="chu-giai-cau"><span><i class="da-lam"></i>Đã làm</span><span><i></i>Chưa làm</span></div>`;
   manChe.hidden = bangMucLuc.hidden = false;
 }
-function nopBai() {
+function nopBai(daHoi) {
   dongMucLuc();
   const conLai = baiLam.chon.filter(x => x === null).length;
-  if (conLai && !confirm(`Còn ${conLai} câu chưa làm. Vẫn nộp bài?`)) return;
+  if (conLai && !daHoi && !confirm(`Còn ${conLai} câu chưa làm. Vẫn nộp bài?`)) return;
   baiLam.ketThuc = Date.now(); luuBaiLam(); clearInterval(henGioDongHo);
   if (typeof thoatDangThi === "function") thoatDangThi();
   location.hash = "#/ket-qua";

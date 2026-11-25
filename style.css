@@ -467,6 +467,7 @@ details[open] > summary .khi-mo { display: inline; }
   aspect-ratio: 1; border-radius: 12px; font-weight: 600; font-size: 15px; cursor: pointer;
   border: 1.5px solid var(--vien); background: var(--the); color: var(--chu);
 }
+.luoi-cau button.chua-lam { border-color: #e5484d; color: #e5484d; }
 .luoi-cau button.da-lam { background: var(--mau-chinh); border-color: var(--mau-chinh); color: #fff; }
 .luoi-cau button.dung { background: var(--xanh); border-color: var(--xanh); color: #fff; }
 .luoi-cau button.sai { background: #e5484d; border-color: #e5484d; color: #fff; }
@@ -475,6 +476,7 @@ details[open] > summary .khi-mo { display: inline; }
 .chu-giai-cau span { display: inline-flex; align-items: center; gap: 6px; }
 .chu-giai-cau i { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--vien); }
 .chu-giai-cau i.da-lam { background: var(--mau-chinh); border-color: var(--mau-chinh); }
+.chu-giai-cau i.chua-lam { border-color: #e5484d; }
 
 /* Kết quả */
 .ket-qua-hero { display: flex; align-items: center; gap: 18px; }
