@@ -1570,3 +1570,7 @@ body.co-phan-hoi .tabbar a[data-tab="/tai-khoan"] { position: relative; } body.c
 .ca-chia label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 .ca-tom { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 12px; background: color-mix(in srgb, var(--mau-chinh) 9%, var(--the)); font-size: 12.5px; margin: 6px 0; } .ca-tom b { font-size: 13px; }
+
+/* Điểm thường xuyên (thong-ke.js) */
+.tx-bang td.tx-4 { background: color-mix(in srgb, var(--mau-chinh) 12%, transparent); }
+.tx-bang td.tx-3 { background: color-mix(in srgb, var(--mau-chinh) 28%, transparent); font-weight: 700; }

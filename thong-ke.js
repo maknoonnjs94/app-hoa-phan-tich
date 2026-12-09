@@ -13,6 +13,7 @@ function tkThongKe(a) {
   return { n, tb, tv: pt(.5), q1: pt(.25), q3: pt(.75), pv, sd, min: s[0], max: s[n - 1], lech, d5: a.filter(x => x >= 5).length / n * 100, d8: a.filter(x => x >= 8).length / n * 100 };
 }
 let TK = null;
+const TX_GIUA_KI = /gi[ữu]a\s*k[ìiỳy]|\bgk\b/i;   // bài giữa kì: không tính vào điểm thường xuyên (GV vẫn tick lại được)
 async function tkTaiLop(l) {
   const [hs, giao, nop] = await Promise.all([
     fbDb.collection("nguoiDung").where("lopHoc", "array-contains", l.id).get(),
@@ -25,7 +26,8 @@ async function tkTaiLop(l) {
   const dsHS = hs.docs.map(x => ({ uid: x.id, ...x.data() })).filter(u => u.vaiTro === "hs" || !u.vaiTro)
     .sort((a, b) => (a.hoTen || "").split(" ").pop().localeCompare((b.hoTen || "").split(" ").pop(), "vi") || (a.hoTen || "").localeCompare(b.hoTen || "", "vi"));
   const diem = dsHS.map(u => de.map(d => { const b = bai[`${d.id}_${u.uid}`]; return trongBai(d, u) && b && thamGiaBai(b) && (b.daNop || bg > d.dongLuc) ? diemCuoi(b) : null; }));
-  return { l, de, hs: dsHS, diem, bai, tab: "diem", nhom: "dang", xanh: 70, do: 40, daBao: new Set(), chon: new Set(de.map((_, i) => i)), vang0: false, xem: "", xep: "ten" };
+  return { l, de, hs: dsHS, diem, bai, tab: "diem", nhom: "dang", xanh: 70, do: 40, daBao: new Set(), chon: new Set(de.map((_, i) => i)), vang0: false, xem: "", xep: "ten",
+    txChon: new Set(de.map((d, i) => i).filter(i => !TX_GIUA_KI.test(de[i].ten || ""))), txThieu0: true };
 }
 /* điểm của sinh viên i trên các bài đang chọn: trung bình (vắng: bỏ qua hoặc tính 0) */
 function tkDiemHS(i) {
@@ -76,6 +78,7 @@ function tkNhanXet(m) {
 function tkVe() {
   const v = document.getElementById("tk-noi-dung"); if (!v || !TK) return;
   if (TK.tab === "dang") return tkVeDang(v);
+  if (TK.tab === "tx") return tkVeTx(v);
   const ds = [...TK.chon].sort((a, b) => a - b);
   const xem = TK.xem === "" ? -1 : TK.hs.findIndex(u => u.uid === TK.xem);
   const diemHS = TK.hs.map((_, i) => tkDiemHS(i)), mau = diemHS.filter(x => x != null), m = tkThongKe(mau);
@@ -194,7 +197,59 @@ function tkDoi(kieu, val) {
   if (["bai", "tat", "cuoi", "bo"].includes(kieu)) tkVeChon();
   tkVe();
 }
-function tkTab(t) { TK.tab = t; ["diem", "dang"].forEach(k => document.getElementById("tk-t-" + k)?.classList.toggle("chon", k === t)); tkVe(); }
+function tkTab(t) { TK.tab = t; ["diem", "dang", "tx"].forEach(k => document.getElementById("tk-t-" + k)?.classList.toggle("chon", k === t)); const hc = document.querySelector(".tk-hang-chon"); if (hc) hc.hidden = t === "tx"; tkVe(); }
+
+/* ---------- Điểm thường xuyên (TX) ----------
+   Mỗi bài (BTVN hoặc kiểm tra) lấy điểm CAO NHẤT của sinh viên (diemCuoi đã là điểm cao nhất các lần làm).
+   Bài giữa kì mặc định không tính. Mỗi em: chọn k bài cao nhất (ver 1: k = 4, ver 2: k = 3) rồi lấy trung bình. */
+function tkTxTinh() {
+  const co = [...TK.txChon].sort((a, b) => a - b), STT = u => TK.l.danhSach?.[u.uid]?.s;
+  const dong = TK.hs.map((u, i) => {
+    const v = co.map(j => ({ j, d: TK.diem[i][j] })).filter(x => x.d != null), xep = [...v].sort((a, b) => b.d - a.d || a.j - b.j);
+    const tinh = k => { const top = xep.slice(0, k); return { top: top.map(x => x.j), tb: top.length ? top.reduce((t, x) => t + x.d, 0) / (TK.txThieu0 ? k : top.length) : TK.txThieu0 ? 0 : null }; };
+    return { u, stt: STT(u), v: Object.fromEntries(v.map(x => [x.j, x.d])), so: v.length, k4: tinh(4), k3: tinh(3) };
+  });
+  const coStt = dong.every(r => r.stt != null); if (coStt) dong.sort((a, b) => a.stt - b.stt);
+  return { co, dong };
+}
+const tkLoaiBai = d => d.loai === "bai-tap" ? "BTVN" : "Kiểm tra";
+function tkTxDoi(kieu, val) {
+  if (kieu === "bai") { const j = +val; TK.txChon.has(j) ? TK.txChon.delete(j) : TK.txChon.add(j); }
+  else if (kieu === "thieu0") TK.txThieu0 = !!val;
+  tkVe();
+}
+function tkVeTx(v) {
+  const { co, dong } = tkTxTinh(), m4 = tkThongKe(dong.map(r => r.k4.tb).filter(x => x != null)), m3 = tkThongKe(dong.map(r => r.k3.tb).filter(x => x != null));
+  const ngay = d => new Date(d.moLuc).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
+  const o = x => x == null ? "–" : sk(x), tom = (t, m) => `<div><small>${t}</small><b>${m.n ? sk(m.tb) : "–"}</b><em>${m.n ? `TV ${sk(m.tv)} · ${sk(m.min, 1)}–${sk(m.max, 1)}` : ""}</em></div>`;
+  const bai = TK.de.map((d, j) => `<label class="tk-the-bai ${TK.txChon.has(j) ? "bat" : ""}" title="${hoa(d.ten)}"><input type="checkbox" ${TK.txChon.has(j) ? "checked" : ""} onchange="tkTxDoi('bai',${j})"><span>B${j + 1}</span><small>${tkLoaiBai(d)} ${ngay(d)}${TX_GIUA_KI.test(d.ten || "") ? " · giữa kì" : ""}</small></label>`).join("");
+  v.innerHTML = `<div class="the-trang"><b>Điểm thường xuyên (TX)</b>
+      <p class="ghi-chu">Mỗi bài lấy điểm cao nhất của em (BTVN làm nhiều lần thì lấy lần cao nhất). Bài giữa kì mặc định bỏ ra. Chạm bài để tính / không tính. Mỗi em chọn <b>4 bài cao nhất</b> (ver 1) và <b>3 bài cao nhất</b> (ver 2) rồi lấy trung bình.</p>
+      <div class="tk-chon">${bai}</div>
+      <label class="dong-bat"><input type="checkbox" ${TK.txThieu0 ? "checked" : ""} onchange="tkTxDoi('thieu0',this.checked)"><span>Em có ít bài hơn số cần chọn (4 hoặc 3): bài thiếu tính 0 điểm (bỏ tick = chia cho số bài em có)</span></label></div>
+    <div class="the-trang"><div class="tk-the">${tom("TX ver 1 · TB 4 bài cao nhất", m4)}${tom("TX ver 2 · TB 3 bài cao nhất", m3)}<div><small>Bài được tính</small><b>${co.length}</b><em>${dong.length} sinh viên</em></div></div>
+      <div class="nut-hang trai"><button class="btn" onclick="tkXuatTx()">⬇ Xuất Excel điểm TX</button></div></div>
+    <div class="the-trang"><div class="bang-cuon"><table class="bang tk-bang tx-bang"><thead><tr><th>Sinh viên</th>${co.map(j => `<th>B${j + 1}</th>`).join("")}<th>Số bài</th><th>TX ver 1</th><th>TX ver 2</th></tr></thead><tbody>
+      ${dong.map(r => `<tr><td>${hoa(r.u.hoTen)}<small>${hoa(r.u.maHS || "")}</small></td>${co.map(j => `<td class="${r.k3.top.includes(j) ? "tx-3" : r.k4.top.includes(j) ? "tx-4" : ""}">${r.v[j] != null ? sk(r.v[j], 1) : "–"}</td>`).join("")}<td>${r.so}</td><td><b>${o(r.k4.tb)}</b></td><td><b>${o(r.k3.tb)}</b></td></tr>`).join("")}</tbody></table></div>
+      <p class="ghi-chu">Ô tô đậm = nằm trong 3 bài cao nhất (cả hai ver); ô tô nhạt = chỉ nằm trong 4 bài cao nhất (ver 1).</p></div>`;
+}
+async function tkXuatTx() {
+  const { co, dong } = tkTxTinh(); if (!co.length) return alert("Chưa chọn bài nào để tính điểm thường xuyên.");
+  try { await napThuVienXlsx(); } catch (e) { return alert(e.message); }
+  const r2 = x => x == null ? "" : Math.round(x * 100) / 100, ten = j => `B${j + 1}`, dsTen = a => a.map(ten).join(", ");
+  const bai = [["Bài", "Tên bài", "Loại", "Ngày mở", "Tính vào TX"], ...TK.de.map((d, j) => [ten(j), d.ten || "", tkLoaiBai(d), new Date(d.moLuc).toLocaleDateString("vi-VN"), TK.txChon.has(j) ? "có" : TX_GIUA_KI.test(d.ten || "") ? "không (giữa kì)" : "không"])];
+  const bang = [[`Điểm thường xuyên: ${TK.l.ten}`], [`Mỗi bài lấy điểm cao nhất của sinh viên. Ver 1 = trung bình 4 bài cao nhất, Ver 2 = trung bình 3 bài cao nhất. ${TK.txThieu0 ? "Thiếu bài tính 0 điểm." : "Thiếu bài thì chia cho số bài có."}`], [],
+    ["STT", "Họ và tên", "Mã SV", "Lớp / ngành", ...co.map(ten), "Số bài có điểm", "TX ver 1 (TB 4 bài cao nhất)", "TX ver 2 (TB 3 bài cao nhất)", "Bài tính ver 1", "Bài tính ver 2"],
+    ...dong.map((r, i) => [r.stt ?? i + 1, r.u.hoTen || "", r.u.maHS || "", r.u.nganh || "", ...co.map(j => r.v[j] ?? ""), r.so, r2(r.k4.tb), r2(r.k3.tb), dsTen(r.k4.top), dsTen(r.k3.top)])];
+  const tk4 = tkThongKe(dong.map(r => r.k4.tb).filter(x => x != null)), tk3 = tkThongKe(dong.map(r => r.k3.tb).filter(x => x != null));
+  const th = [["", "Số SV", "Trung bình", "Trung vị", "Độ lệch chuẩn", "Thấp nhất", "Cao nhất"], ...[["TX ver 1", tk4], ["TX ver 2", tk3]].map(([t, m]) => [t, m.n, r2(m.tb), r2(m.tv), r2(m.sd), r2(m.min), r2(m.max)])];
+  const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(bang);
+  ws["!cols"] = [{ wch: 5 }, { wch: 26 }, { wch: 12 }, { wch: 16 }, ...co.map(() => ({ wch: 7 })), { wch: 10 }, { wch: 16 }, { wch: 16 }, { wch: 22 }, { wch: 22 }];
+  XLSX.utils.book_append_sheet(wb, ws, "Điểm TX");
+  const w2 = XLSX.utils.aoa_to_sheet(bai); w2["!cols"] = [{ wch: 6 }, { wch: 50 }, { wch: 10 }, { wch: 12 }, { wch: 16 }]; XLSX.utils.book_append_sheet(wb, w2, "Danh sách bài");
+  const w3 = XLSX.utils.aoa_to_sheet(th); w3["!cols"] = [{ wch: 10 }, ...Array(6).fill({ wch: 14 })]; XLSX.utils.book_append_sheet(wb, w3, "Thống kê");
+  XLSX.writeFile(wb, `Diem TX - ${TK.l.ten}`.replace(/[\\/:*?"<>|]/g, " ").slice(0, 80) + ".xlsx");
+}
 function tkVeChon() {
   const o = document.getElementById("tk-chon"); if (!o || !TK) return;
   o.innerHTML = TK.de.map((d, j) => `<label class="tk-the-bai ${TK.chon.has(j) ? "bat" : ""}" title="${hoa(d.ten)}"><input type="checkbox" ${TK.chon.has(j) ? "checked" : ""} onchange="tkDoi('bai',${j})"><span>B${j + 1}</span><small>${new Date(d.moLuc).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}</small></label>`).join("");
@@ -217,7 +272,7 @@ MAN_HINH["/thong-ke-lop"] = {
           <div class="tk-hang-chon"><div id="tk-chon" class="tk-chon"></div><span class="tk-ngan"></span>
             <button class="chip-nhanh" onclick="tkDoi('tat')">Tất cả</button><button class="chip-nhanh" onclick="tkDoi('cuoi')">Gần nhất</button><button class="chip-nhanh" onclick="tkDoi('vang0',!TK.vang0);this.classList.toggle('chon',TK.vang0)" title="Sinh viên vắng tính 0 điểm">Vắng=0</button><button class="chip-nhanh" onclick="tkXuat()">⬇ Excel</button></div>
           <p class="ghi-chu">Chạm bài để chọn · nhiều bài = gộp (TB mỗi em). “Vắng=0” bật khi muốn tính 0 cho em không tham gia.</p></div>
-        <div class="chip-hang tk-tab"><button class="chip-nhanh chon" id="tk-t-diem" onclick="tkTab('diem')">📈 Điểm số</button><button class="chip-nhanh" id="tk-t-dang" onclick="tkTab('dang')">🧩 Dạng bài &amp; báo động</button></div>
+        <div class="chip-hang tk-tab"><button class="chip-nhanh chon" id="tk-t-diem" onclick="tkTab('diem')">📈 Điểm số</button><button class="chip-nhanh" id="tk-t-dang" onclick="tkTab('dang')">🧩 Dạng bài &amp; báo động</button><button class="chip-nhanh" id="tk-t-tx" onclick="tkTab('tx')">🎯 Điểm TX</button></div>
         <div id="tk-noi-dung"></div>`;
       tkVeChon(); tkVe();
     } catch (e) { v.innerHTML = `<div class="trong">${loiTk(e)}</div>`; }
