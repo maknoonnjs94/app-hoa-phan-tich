@@ -13,8 +13,8 @@ function tkThongKe(a) {
   return { n, tb, tv: pt(.5), q1: pt(.25), q3: pt(.75), pv, sd, min: s[0], max: s[n - 1], lech, d5: a.filter(x => x >= 5).length / n * 100, d8: a.filter(x => x >= 8).length / n * 100 };
 }
 let TK = null;
-const TX_GIUA_KI_RE = /gi[ữu]a\s*k[ìiỳy]|\bgk\b/i, TX_ON_TAP_RE = /thi\s*th[ửu]|[ôo]n\s*t[âa]p|^\s*b[àa]i\s*t[âa]p/i;
-const TX_GIUA_KI = { test: t => TX_GIUA_KI_RE.test(t) && !TX_ON_TAP_RE.test(t) };   // bài giữa kì: không tính vào điểm thường xuyên (GV vẫn tick lại được)
+const boDau = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
+const TX_GIUA_KI = { test: t => { t = boDau(t); return /giua\s*k[iy]|\bgk\b/.test(t) && !/thi\s*thu|on\s*tap|^\s*bai\s*tap/.test(t); } };   // chỉ bài giữa kì thật: không tính vào điểm thường xuyên (đề ôn tập / thi thử / "Bài tập…" vẫn tính; GV tick lại được)
 async function tkTaiLop(l) {
   const [hs, giao, nop] = await Promise.all([
     fbDb.collection("nguoiDung").where("lopHoc", "array-contains", l.id).get(),
