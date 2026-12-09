@@ -8,7 +8,7 @@
    (3) mỗi HS một thứ tự câu và phương án; (4) chặn bôi đen, sao chép; (5) toàn màn hình;
    (6) một bài chỉ làm trên một máy tại một thời điểm.
    ========================================================= */
-const BAN_APP = "v214";   // tăng cùng PHIEN_BAN trong sw.js
+const BAN_APP = "v215";   // tăng cùng PHIEN_BAN trong sw.js
 const laGVtk = () => ["gv", "qtv"].includes(tk.hoSo?.vaiTro) && !tk.hoSo?.khoa;
 const laHStk = () => tk.hoSo?.vaiTro === "hs" && !tk.hoSo?.khoa;
 const gioVN = ms => new Date(ms).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
@@ -243,8 +243,11 @@ MAN_HINH["/da-giao"] = {
 
 // Điểm từng câu của bài giao (dapAnDe.diemCau, nạp trong taiDapAn); bài cũ chưa chia điểm thì mọi câu bằng nhau
 const DIEM_DE = {};
-const chamBai = b => {
-  const dm = DIEM_DE[b.deGiaoId] || {}, ds = b.cau || [], p = c => dm[c.id] ?? 1;
+// Bài tập làm nhiều lần: lấy lần có điểm cao nhất (các lần trước lưu cau/chon trong lichSu); bài kiểm tra chỉ có 1 lần
+const chamBai = b => [b, ...(b.lichSu || []).filter(l => l.cau && l.chon)]
+  .map(l => chamLan(b.deGiaoId, l)).reduce((a, x) => x.diem > a.diem ? x : a);
+const chamLan = (deGiaoId, b) => {
+  const dm = DIEM_DE[deGiaoId] || {}, ds = b.cau || [], p = c => dm[c.id] ?? 1;
   let tong = 0, dat = 0, dung = 0;
   ds.forEach((c, i) => { const x = p(c); tong += x; if (CAU_THEO_ID[c.id] && b.chon[i] === dapAnHienThi(c)) { dat += x; dung++; } });
   const deu = ds.every(c => p(c) === p(ds[0]));
@@ -401,7 +404,7 @@ MAN_HINH["/bai-duoc-giao"] = {
         const xem = coDA ? ` <a class="btn phu" href="#/xem-dap-an?id=${d.id}">📄 Đáp án</a>` : "";
         const lamLai = conLan ? ` <button class="btn" onclick="batDauBaiGiao('${d.id}')">↻ Làm lại${d.soLanLam ? ` (còn ${d.soLanLam - (b.lanNop || 0)})` : ""}</button>` : "";
         const tt = b && (coDA || d.daChot) && (b.daNop || bg > d.dongLuc)
-            ? `<span class="nhan-vt vt-hs">${d.daChot ? "Điểm chính thức" : b.daNop ? (bt ? `Lần ${b.lanNop || 1}` : "Đã nộp") : "Hết hạn"} · ${diemVN(diemCuoi(b))} điểm</span>${b.ghiChuDiem ? `<small class="ghi-chu">GV ghi: ${hoa(b.ghiChuDiem)}</small>` : ""}${xem}${lamLai}`
+            ? `<span class="nhan-vt vt-hs">${d.daChot ? "Điểm chính thức" : b.daNop ? (bt ? `Lần ${b.lanNop || 1}${b.lichSu?.length ? " · điểm cao nhất" : ""}` : "Đã nộp") : "Hết hạn"} · ${diemVN(diemCuoi(b))} điểm</span>${b.ghiChuDiem ? `<small class="ghi-chu">GV ghi: ${hoa(b.ghiChuDiem)}</small>` : ""}${xem}${lamLai}`
           : b?.daNop ? `<span class="nhan-vt vt-hs">Đã nộp · điểm, đáp án có lúc ${gioVN(lucDapAn(d))}</span>${lamLai}`
           : bg < d.moLuc ? `<span class="nhan-vt">Mở lúc ${gioVN(d.moLuc)}</span>` : bg > d.dongLuc ? `<span class="nhan-vt">Đã hết hạn</span>`
           : `<button class="btn" onclick="batDauBaiGiao('${d.id}')">${b ? "Làm tiếp" : "Làm bài"}</button>`;
@@ -435,7 +438,7 @@ async function batDauBaiGiao(id) {
     const snap = await refBai(id).get(), cu = snap.exists ? snap.data() : null;
     const lamLai = cu?.daNop;
     if (lamLai && !(bt && (!d.soLanLam || (cu.lanNop || 0) < d.soLanLam))) return alert("Em đã nộp bài này rồi.");
-    if (!confirm(`${lamLai ? "Làm lại" : "Bắt đầu"} "${d.ten}"?\n\n${d.phut ? `• Thời gian: ${d.phut} phút, đồng hồ chỉ chạy từ lúc em bấm OK.${Math.floor((d.dongLuc - Date.now()) / 60000) < d.phut ? ` Vì bài đóng lúc ${gioVN(d.dongLuc)} nên em chỉ còn ${Math.max(0, Math.floor((d.dongLuc - Date.now()) / 60000))} phút.` : ""} Hệ thống tự đóng bài lúc ${gioVN(d.dongLuc)}.` : `• Không bấm giờ, nộp trước hạn ${gioVN(d.dongLuc)}.`}\n${cgl ? `• Bài làm toàn màn hình. Rời app sẽ bị ghi lại và báo giáo viên; rời đủ ${d.soLanRoi} lần bài bị khóa và tự nộp.\n• Mỗi lúc chỉ làm trên một máy.` : "• Có thể thoát ra xem lí thuyết rồi quay lại làm tiếp."}${lamLai ? `\n• Điểm tính theo lần làm cuối.` : ""}`)) return;
+    if (!confirm(`${lamLai ? "Làm lại" : "Bắt đầu"} "${d.ten}"?\n\n${d.phut ? `• Thời gian: ${d.phut} phút, đồng hồ chỉ chạy từ lúc em bấm OK.${Math.floor((d.dongLuc - Date.now()) / 60000) < d.phut ? ` Vì bài đóng lúc ${gioVN(d.dongLuc)} nên em chỉ còn ${Math.max(0, Math.floor((d.dongLuc - Date.now()) / 60000))} phút.` : ""} Hệ thống tự đóng bài lúc ${gioVN(d.dongLuc)}.` : `• Không bấm giờ, nộp trước hạn ${gioVN(d.dongLuc)}.`}\n${cgl ? `• Bài làm toàn màn hình. Rời app sẽ bị ghi lại và báo giáo viên; rời đủ ${d.soLanRoi} lần bài bị khóa và tự nộp.\n• Mỗi lúc chỉ làm trên một máy.` : "• Có thể thoát ra xem lí thuyết rồi quay lại làm tiếp."}${lamLai ? `\n• Điểm lấy lần làm cao nhất.` : ""}`)) return;
     if (cgl) vaoToanManHinh();
     const phien = baiLam?.giao?.id === id ? baiLam.giao.phien : Math.random().toString(36).slice(2);
     if (cu && !lamLai && cu.phien !== phien && Date.now() - (cu.capNhat || 0) < 60000)
@@ -450,7 +453,7 @@ async function batDauBaiGiao(id) {
     const bai = { deGiaoId: id, uid: tk.user.uid, hoTen: tk.hoSo.hoTen, maHS: tk.hoSo.maHS || "", lop: d.lop, cau,
       chon: lamLai ? cau.map(() => null) : cu?.chon || cau.map(() => null), batDau, capNhat: Date.now(), phien, roi, daNop: false, lanNop: cu?.lanNop || 0,
       ...(phienBan ? { maDe: phienBan.ma } : {}),
-      ...(lamLai ? { lichSu: [...(cu.lichSu || []), { lan: cu.lanNop || 1, nopLuc: cu.nopLuc || 0, soCau: cu.cau?.length || 0 }] } : {}) };
+      ...(lamLai ? { lichSu: [...(cu.lichSu || []), { lan: cu.lanNop || 1, nopLuc: cu.nopLuc || 0, soCau: cu.cau?.length || 0, cau: cu.cau || [], chon: cu.chon || [] }] } : {}) };
     await refBai(id).set(bai, lamLai || !cu ? undefined : { merge: true });
     baiLam = { cau, chon: bai.chon, cheDo: "thi", viTri: 0, batDau, ketThuc: null,
       hanGio: Math.max(1000, Math.min(d.phut ? d.phut * 60000 : Infinity, d.dongLuc - batDau)),
