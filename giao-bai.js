@@ -8,7 +8,7 @@
    (3) mỗi HS một thứ tự câu và phương án; (4) chặn bôi đen, sao chép; (5) toàn màn hình;
    (6) một bài chỉ làm trên một máy tại một thời điểm.
    ========================================================= */
-const BAN_APP = "v219";   // tăng cùng PHIEN_BAN trong sw.js
+const BAN_APP = "v220";   // tăng cùng PHIEN_BAN trong sw.js
 const laGVtk = () => ["gv", "qtv"].includes(tk.hoSo?.vaiTro) && !tk.hoSo?.khoa;
 const laHStk = () => tk.hoSo?.vaiTro === "hs" && !tk.hoSo?.khoa;
 const gioVN = ms => new Date(ms).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
@@ -290,7 +290,7 @@ MAN_HINH["/bang-diem"] = {
           <button class="btn phu" onclick="batLoiGiai('${id}', ${d.hienLoiGiai !== "cung"})">${d.hienLoiGiai === "cung" ? "🙈 Ẩn lời giải" : "📖 Mở lời giải chi tiết"}</button></div>
         <details class="tuy-chon"><summary>⏰ Giờ đóng bài: ${gioVN(d.dongLuc)}${quaHan ? " (đã đóng)" : ""}</summary>
           <p class="ghi-chu">Đến giờ đóng, hệ thống đóng bài của mọi sinh viên (đã làm hay chưa). Gia hạn hoặc đóng sớm tại đây.</p>
-          <label>Giờ đóng mới<input type="datetime-local" id="gd-dong-moi" value="${dinhDangGio(Math.max(d.dongLuc, Date.now()))}"></label>
+          <label>Giờ đóng mới<input type="datetime-local" id="gd-dong-moi" value="${dinhDangGio(Math.max(d.dongLuc, Date.now() + 30 * 60000))}"></label>
           <div class="nut-hang"><button class="btn phu" onclick="datGioDong('${id}', false)">Lưu giờ đóng</button>${quaHan ? "" : `<button class="btn phu" onclick="datGioDong('${id}', true)">⛔ Đóng bài ngay</button>`}</div></details>
         ${(() => { const ids = d.maDe?.length > 1 ? d.maDe[0].cau : d.cau, cu = DIEM_DE[id], dx = cu ? null : ids.map(() => 1);
           return `<details class="tuy-chon"><summary>🎯 Điểm từng câu${cu ? "" : " (đang chia đều)"}</summary>
@@ -341,6 +341,7 @@ async function datGioDong(id, ngay) {
   const moi = ngay ? Date.now() : new Date(document.getElementById("gd-dong-moi")?.value).getTime();
   if (!moi || isNaN(moi)) return alert("Chọn giờ đóng mới.");
   if (moi <= d.moLuc) return alert("Giờ đóng phải sau giờ mở bài.");
+  if (!ngay && moi < Date.now() && !confirm(`⚠ Giờ đóng mới (${gioVN(moi)}) ĐÃ QUA so với bây giờ.\n\nBài sẽ đóng ngay: sinh viên đang làm dở hoặc chưa kịp bấm nộp (quá 5 phút sau giờ này) sẽ KHÔNG nộp được. Trên điện thoại hãy kiểm tra SÁNG / CHIỀU (AM / PM) của giờ vừa chọn.\n\nVẫn lưu giờ đã qua này?`)) return;
   if (!confirm(ngay ? "Đóng bài NGAY bây giờ? Sinh viên chưa làm sẽ không vào làm được nữa; bài đang làm dở được thu theo phần đã làm." : `Đổi giờ đóng bài thành ${gioVN(moi)}?`)) return;
   const dapCu = d.dapAnLuc ?? d.dongLuc, capDA = d.hienDapAn !== "sau-nop", dapMoi = !capDA ? dapCu : (dapCu === d.dongLuc || dapCu < moi ? moi : dapCu);
   const lo = fbDb.batch();
@@ -489,7 +490,10 @@ async function guiBaiGiao() {
     const lanNop = (baiLam.giao.lanNop || 0) + 1;
     await refBai(baiLam.giao.id).update({ chon: baiLam.chon, roi: baiLam.giao.roi, daNop: true, nopLuc: baiLam.ketThuc, lyDo, lanNop, capNhat: Date.now() });
     baiLam.giao.daGui = true; baiLam.giao.lanNop = lanNop; luuBaiLam(); if (location.hash.startsWith("#/ket-qua")) hienManHinh();
-  } catch (e) { console.warn("nộp", e); setTimeout(guiBaiGiao, 15000); }
+  } catch (e) {
+    console.warn("nộp", e); setTimeout(guiBaiGiao, 15000);   // tự thử lại mỗi 15 giây: giáo viên gia hạn giờ đóng thì bài tự được gửi, miễn em còn mở app
+    if (baiLam?.giao && baiLam.giao.loiGui !== e.code) { baiLam.giao.loiGui = e.code || "loi"; luuBaiLam(); if (location.hash.startsWith("#/ket-qua")) hienManHinh(); }
+  }
 }
 
 // Màn kết quả của bài được giao: chỉ báo đã nộp và điểm, không hiện đáp án
@@ -501,6 +505,7 @@ MAN_HINH["/ket-qua"].ve = () => {
     <img class="mascot-giua" src="anh/3d/mascot-${!g.daGui ? "cho" : g.lyDo === "roi-app" || g.lyDo === "gv-thu" ? "sai" : "dung"}.webp" alt="">
     <h3>${hoa(g.ten)}</h3>
     <p>${g.daGui ? "✅ Đã nộp bài lên máy chủ." : "⏳ Đang gửi bài… Giữ kết nối mạng, đừng đóng app."}</p>
+    ${!g.daGui && g.loiGui === "permission-denied" ? `<p class="loi-tk">Chưa gửi được bài: có thể bài đã quá giờ đóng. Em báo ngay cho giáo viên và <b>giữ nguyên app đang mở</b>: khi giáo viên gia hạn giờ đóng, bài sẽ tự được gửi.</p>` : ""}
     ${g.lyDo === "roi-app" ? `<p class="loi-tk">Bài bị khóa và tự nộp vì rời app đủ ${g.soLanRoi} lần.</p>` : g.lyDo === "gv-thu" ? `<p class="loi-tk">Giáo viên đã thu bài.</p>` : ""}
     <p>Đã làm ${baiLam.chon.filter(x => x !== null).length}/${baiLam.cau.length} câu${g.chongGianLan !== false ? ` · rời app ${g.roi.length} lần` : ""}${g.loai === "bai-tap" ? ` · lần làm thứ ${g.lanNop || 1}` : ""}</p>
     ${g.hienDapAn === "sau-nop" && g.daGui ? `<a class="btn full" href="#/xem-dap-an?id=${g.id}">📄 Xem điểm và đáp án</a>`
