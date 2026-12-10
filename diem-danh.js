@@ -97,6 +97,7 @@ function ddVeLich() {
 }
 async function ddLuuLich() {
   const L = DD.lichSua; if (!L.tu) return alert("Chọn ngày bắt đầu."); if (!L.buoi.length) return alert("Thêm ít nhất một buổi học hằng tuần.");
+  Object.keys(DD_QUY_TAC).forEach(k => { if (DD.l.lich?.[k] !== undefined) L[k] = DD.l.lich[k]; });   // giữ quy tắc điểm cộng đã chỉnh
   L.buoi = L.buoi.map(s => ({ thu: s.thu, bd: s.bd || "", kt: s.kt || "", ten: String(s.ten || "").slice(0, 40), dd: s.dd !== false }));
   try { await fbDb.collection("lop").doc(DD.l.id).update({ lich: L }); DD.l.lich = L; DD.buoi = ddBuoi(DD.l); DD.cur = Math.min(DD.cur, DD.buoi.length - 1); DD.sua = false; ddVe(); } catch (e) { alert(loiTk(e)); }
 }
@@ -122,11 +123,20 @@ function ddBang(uid) {   // tích “lên bảng” cho buổi đang chọn (đ�
   if (r.bang[uid]) delete r.bang[uid]; else r.bang[uid] = true;
   ddVeBuoi(); ddLuuSau();
 }
-const ddMucBang = () => DD.l.lich?.diemBang ?? 0.25;
+/* Quy tắc điểm cộng chuyên cần (GV sửa được ở khung Tổng hợp): vắng 0% (đủ buổi) +0,5; vắng không quá 30% +0,25; mỗi lần lên bảng +0,1 */
+const DD_QUY_TAC = { diemBang: 0.1, diemDu: 0.5, diemVang: 0.25, nguongVang: 30 };
+const ddQT = k => DD.l.lich?.[k] ?? DD_QUY_TAC[k];
+const ddMucBang = () => ddQT("diemBang");
+const lamTron2 = x => Math.round(x * 100) / 100, vn = x => String(lamTron2(x)).replace(".", ",");
+// điểm đi học theo % vắng (vắng + chưa điểm danh, so sánh trên số buổi thật, không trên số đã làm tròn)
+function ddDiemDi(h, tong) {
+  if (!tong) return 0; const ty = h.vangSo / tong * 100;
+  return h.vangSo === 0 ? ddQT("diemDu") : ty <= ddQT("nguongVang") + 1e-9 ? ddQT("diemVang") : 0;
+}
 const ddSoBang = uid => DD.buoi.reduce((t, b) => t + (DD.rec[b.id]?.bang?.[uid] ? 1 : 0), 0);
-async function ddDoiMuc(v) {
-  const x = Math.max(0, Math.min(10, parseFloat(String(v).replace(",", ".")) || 0));
-  try { const L = { ...DD.l.lich, diemBang: x }; await fbDb.collection("lop").doc(DD.l.id).update({ lich: L }); DD.l.lich = L; ddVeTong(); } catch (e) { alert(loiTk(e)); }
+async function ddDoiMuc(v, khoa = "diemBang") {
+  const x = Math.max(0, Math.min(khoa === "nguongVang" ? 100 : 10, parseFloat(String(v).replace(",", ".")) || 0));
+  try { const L = { ...DD.l.lich, [khoa]: x }; await fbDb.collection("lop").doc(DD.l.id).update({ lich: L }); DD.l.lich = L; ddVeTong(); } catch (e) { alert(loiTk(e)); }
 }
 function ddChon(i) { if (i < 0 || i >= DD.buoi.length) return; DD.cur = i; DD.luu = ""; ddVeBuoi(); }
 function ddLuuSau() {
@@ -160,22 +170,27 @@ function ddTongHop() {
   const bs = DD.buoi.filter(b => ddCo(b) && ddDem(b).tong > 0);
   return { bs, hang: DD.hs.map(u => { const k = bs.map(b => ddKq(b, u.uid) || "");
     const c = k.filter(x => x === "c" || x === "a").length, m = k.filter(x => x === "m").length, v = k.filter(x => x === "v").length, p = k.filter(x => x === "p").length, tong = bs.length;
-    return { u, k, c, m, v, p, vang: tong ? Math.round((v + (tong - k.filter(Boolean).length)) / tong * 100) : 0, coMat: tong ? Math.round((c + m) / tong * 100) : 0 }; }) };
+    const vangSo = v + (tong - k.filter(Boolean).length);
+    return { u, k, c, m, v, p, vangSo, vang: tong ? Math.round(vangSo / tong * 100) : 0, coMat: tong ? Math.round((c + m) / tong * 100) : 0 }; }) };
 }
 function ddVeTong() {
   const o = document.getElementById("dd-tong"); if (!o || !DD.buoi.length) return;
   const { bs, hang } = ddTongHop(), tongBang = DD.hs.reduce((t, u) => t + ddSoBang(u.uid), 0), muc = ddMucBang();
   if (!bs.length && !tongBang) { o.innerHTML = ""; return; }
+  const dd = h => ddDiemDi(h, bs.length), bg = h => ddSoBang(h.u.uid) * muc, cc = h => lamTron2(dd(h) + bg(h));
   const mau = h => h.vang >= 20 ? "tk-do" : h.vang >= 10 ? "tk-vang" : "tk-xanh";
-  o.innerHTML = `<div class="the-trang"><b>Tổng hợp chuyên cần</b> <small class="ghi-chu">(${bs.length} buổi đã điểm danh · % vắng = vắng + chưa điểm danh; đỏ từ 20%, vàng từ 10%)</small>
-    <label class="dd-muc">🖍 Điểm cộng mỗi lần lên bảng <input type="number" step="0.05" min="0" max="10" value="${String(muc).replace(".", ",")}" onchange="ddDoiMuc(this.value)"></label>
-    <div class="bang-cuon"><table class="bang tk-bang"><thead><tr><th>STT</th><th>Sinh viên</th>${bs.map(b => `<th title="${ddNhan(b)}">${ddNgayVN(b.ngay).slice(0, 5)}</th>`).join("")}<th>Có mặt</th><th>Vắng</th><th>% vắng</th>${tongBang ? "<th>🖍</th><th>+Điểm</th>" : ""}</tr></thead><tbody>
-    ${hang.map(h => `<tr><td>${h.u.stt}</td><td>${hoa(h.u.hoTen)}<small>${hoa(h.u.maHS || "")}${h.u.ns ? " · " + hoa(h.u.ns) : ""}</small></td>${h.k.map(x => `<td class="${x === "v" || x === "" ? "dd-v" : ""}">${x ? DD_TT[x][0] : "–"}</td>`).join("")}<td>${h.c + h.m}</td><td>${h.v}</td><td class="tk-o ${mau(h)}">${h.vang}%</td>${tongBang ? `<td>${ddSoBang(h.u.uid) || "–"}</td><td><b>${ddSoBang(h.u.uid) ? "+" + String(Math.round(ddSoBang(h.u.uid) * muc * 100) / 100).replace(".", ",") : "–"}</b></td>` : ""}</tr>`).join("")}</tbody></table></div></div>`;
+  o.innerHTML = `<div class="the-trang"><b>Tổng hợp chuyên cần</b> <small class="ghi-chu">(${bs.length} buổi đã điểm danh · % vắng = vắng + chưa điểm danh, có phép không tính vắng; đỏ từ 20%, vàng từ 10%)</small>
+    <div class="dd-quy-tac"><b>Điểm cộng chuyên cần</b>
+      <label class="dd-muc">Đi học đủ (vắng 0%): + <input type="number" step="0.05" min="0" max="10" value="${vn(ddQT("diemDu"))}" onchange="ddDoiMuc(this.value,'diemDu')"></label>
+      <label class="dd-muc">Vắng không quá <input type="number" step="1" min="0" max="100" value="${ddQT("nguongVang")}" onchange="ddDoiMuc(this.value,'nguongVang')"> % : + <input type="number" step="0.05" min="0" max="10" value="${vn(ddQT("diemVang"))}" onchange="ddDoiMuc(this.value,'diemVang')"></label>
+      <label class="dd-muc">🖍 Mỗi lần lên bảng: + <input type="number" step="0.05" min="0" max="10" value="${vn(muc)}" onchange="ddDoiMuc(this.value)"></label></div>
+    <div class="bang-cuon"><table class="bang tk-bang"><thead><tr><th>STT</th><th>Sinh viên</th>${bs.map(b => `<th title="${ddNhan(b)}">${ddNgayVN(b.ngay).slice(0, 5)}</th>`).join("")}<th>Có mặt</th><th>Vắng</th><th>% vắng</th><th>+Đi học</th><th>🖍</th><th>+Lên bảng</th><th>Cộng CC</th></tr></thead><tbody>
+    ${hang.map(h => `<tr><td>${h.u.stt}</td><td>${hoa(h.u.hoTen)}<small>${hoa(h.u.maHS || "")}${h.u.ns ? " · " + hoa(h.u.ns) : ""}</small></td>${h.k.map(x => `<td class="${x === "v" || x === "" ? "dd-v" : ""}">${x ? DD_TT[x][0] : "–"}</td>`).join("")}<td>${h.c + h.m}</td><td>${h.v}</td><td class="tk-o ${mau(h)}">${h.vang}%</td><td>${dd(h) ? "+" + vn(dd(h)) : "–"}</td><td>${ddSoBang(h.u.uid) || "–"}</td><td>${bg(h) ? "+" + vn(bg(h)) : "–"}</td><td><b>${cc(h) ? "+" + vn(cc(h)) : "–"}</b></td></tr>`).join("")}</tbody></table></div></div>`;
 }
 function ddXuat() {
   const { bs, hang } = ddTongHop(), o = s => `"${String(s ?? "").replace(/"/g, '""')}"`;
-  const dong = [["STT", "Họ tên", "Mã SV", "Ngày sinh", ...bs.map(b => `${ddNgayVN(b.ngay)} ${b.s.bd || ""}`.trim()), "Có mặt", "Muộn", "Có phép", "Vắng", "% vắng (gồm chưa điểm danh)", "Số lần lên bảng", "Điểm cộng"],
-    ...hang.map(h => [h.u.stt, h.u.hoTen, h.u.maHS, h.u.ns, ...h.k.map(x => x ? DD_TT[x][1] : ""), h.c, h.m, h.p, h.v, h.vang, ddSoBang(h.u.uid), String(Math.round(ddSoBang(h.u.uid) * ddMucBang() * 100) / 100).replace(".", ",")])];
+  const dong = [["STT", "Họ tên", "Mã SV", "Ngày sinh", ...bs.map(b => `${ddNgayVN(b.ngay)} ${b.s.bd || ""}`.trim()), "Có mặt", "Muộn", "Có phép", "Vắng", "% vắng (gồm chưa điểm danh)", "Điểm cộng đi học", "Số lần lên bảng", "Điểm cộng lên bảng", "Tổng cộng chuyên cần"],
+    ...hang.map(h => [h.u.stt, h.u.hoTen, h.u.maHS, h.u.ns, ...h.k.map(x => x ? DD_TT[x][1] : ""), h.c, h.m, h.p, h.v, h.vang, vn(ddDiemDi(h, bs.length)), ddSoBang(h.u.uid), vn(ddSoBang(h.u.uid) * ddMucBang()), vn(ddDiemDi(h, bs.length) + ddSoBang(h.u.uid) * ddMucBang())])];
   const blob = new Blob(["﻿" + dong.map(r => r.map(o).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `Diem danh - ${DD.l.ten}.csv`; a.click();
 }

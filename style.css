@@ -1574,3 +1574,5 @@ body.co-phan-hoi .tabbar a[data-tab="/tai-khoan"] { position: relative; } body.c
 /* Điểm thường xuyên (thong-ke.js) */
 .tx-bang td.tx-4 { background: color-mix(in srgb, var(--mau-chinh) 12%, transparent); }
 .tx-bang td.tx-3 { background: color-mix(in srgb, var(--mau-chinh) 28%, transparent); font-weight: 700; }
+
+.dd-quy-tac { background: var(--nen); border-radius: 12px; padding: 8px 12px; margin: 8px 0; } .dd-quy-tac > b { font-size: 13px; }
