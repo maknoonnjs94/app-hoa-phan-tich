@@ -103,7 +103,7 @@ MAN_HINH["/so-diem"] = {
         const s = diemCuoi(b); return { so: s, chu: diemVN(s), lop: s < 5 ? "yeu" : s >= 8 ? "gioi" : "", link: `#/bai-lam?de=${d.id}&uid=${u.uid}`, sua: b.diemSua != null, vp: b.roi?.length }; };
       const hang = dsHS.map(u => { const o = de.map(d => o1(d, u)), co = o.filter(x => x.so != null);
         return { u, o, tb: co.length ? Math.round(co.reduce((t, x) => t + x.so, 0) / co.length * 100) / 100 : null, vang: o.filter(x => x.lop === "vang").length }; });
-      soDiemHienTai = { lop: tenLopSd, de, hang };
+      soDiemHienTai = { lop: tenLopSd, de, hang, l: dsLop.find(x => x.id === lop) };
       v.innerHTML = de.length ? `<div class="nut-hang"><button class="btn" onclick="xuatSoDiem()">⬇ Tải sổ điểm Excel</button></div>
         <p class="ghi-chu">${dsHS.length} học sinh · ${de.length} bài · bấm vào điểm để xem bài làm, sửa điểm. <span class="o-mau yeu">dưới 5</span> <span class="o-mau gioi">từ 8</span> ✎ đã sửa · ⚠ có vi phạm</p>
         <div class="the-trang bang-cuon so-diem"><table class="bang"><thead><tr><th>Học sinh</th>${de.map((d, k) => `<th title="${hoa(d.ten)}"><a class="lien-ket" href="#/bang-diem?id=${d.id}">Bài ${k + 1}</a><small>${new Date(d.moLuc).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}${d.daChot ? " 🔒" : ""}</small></th>`).join("")}<th>TB</th></tr></thead><tbody>
@@ -116,10 +116,12 @@ MAN_HINH["/so-diem"] = {
     } catch (e) { (v || o).innerHTML = `<div class="trong">${loiTk(e)}</div>`; }
   },
 };
-function xuatSoDiem() {
-  const { lop, de, hang } = soDiemHienTai, o = s => `"${String(s ?? "").replace(/"/g, '""')}"`;
-  const dong = [["STT", "Họ tên", "Mã SV", "Email", ...de.map((d, k) => `Bài ${k + 1}: ${d.ten}`), "Điểm TB", "Số bài vắng"],
-    ...hang.map((h, i) => [i + 1, h.u.hoTen, h.u.maHS, h.u.email, ...h.o.map(x => x.so != null ? diemVN(x.so) : x.chu === "–" ? "" : x.chu), h.tb != null ? diemVN(h.tb) : "", h.vang])];
+async function xuatSoDiem() {
+  const { lop, de, hang, l } = soDiemHienTai, o = s => `"${String(s ?? "").replace(/"/g, '""')}"`;
+  let cc = null; try { cc = await ddCongChuyenCan(l, hang.map(h => h.u.uid)); } catch (e) { console.warn("chuyên cần", e); }   // điểm cộng chuyên cần lấy từ mục Điểm danh
+  const vnCC = x => typeof x === "number" ? String(x).replace(".", ",") : x;
+  const dong = [["STT", "Họ tên", "Mã SV", "Email", ...de.map((d, k) => `Bài ${k + 1}: ${d.ten}`), "Điểm TB", "Số bài vắng", ...(cc ? COT_CC : [])],
+    ...hang.map((h, i) => [i + 1, h.u.hoTen, h.u.maHS, h.u.email, ...h.o.map(x => x.so != null ? diemVN(x.so) : x.chu === "–" ? "" : x.chu), h.tb != null ? diemVN(h.tb) : "", h.vang, ...(cc ? dongCC(cc, h.u.uid).map(vnCC) : [])])];
   const blob = new Blob(["﻿" + dong.map(r => r.map(o).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `So diem - ${lop}.csv`; a.click();
 }

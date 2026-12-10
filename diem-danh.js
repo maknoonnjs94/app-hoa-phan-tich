@@ -187,6 +187,20 @@ function ddVeTong() {
     <div class="bang-cuon"><table class="bang tk-bang"><thead><tr><th>STT</th><th>Sinh viên</th>${bs.map(b => `<th title="${ddNhan(b)}">${ddNgayVN(b.ngay).slice(0, 5)}</th>`).join("")}<th>Có mặt</th><th>Vắng (gồm phép, chưa đánh dấu)</th><th>% vắng</th><th>+Đi học</th><th>🖍</th><th>+Lên bảng</th><th>Cộng CC</th></tr></thead><tbody>
     ${hang.map(h => `<tr><td>${h.u.stt}</td><td>${hoa(h.u.hoTen)}<small>${hoa(h.u.maHS || "")}${h.u.ns ? " · " + hoa(h.u.ns) : ""}</small></td>${h.k.map(x => `<td class="${x === "v" || x === "" ? "dd-v" : ""}">${x ? DD_TT[x][0] : "–"}</td>`).join("")}<td>${h.c + h.m}</td><td>${h.vangSo}</td><td class="tk-o ${mau(h)}">${h.vang}%</td><td>${dd(h) ? "+" + vn(dd(h)) : "–"}</td><td>${ddSoBang(h.u.uid) || "–"}</td><td>${bg(h) ? "+" + vn(bg(h)) : "–"}</td><td><b>${cc(h) ? "+" + vn(cc(h)) : "–"}</b></td></tr>`).join("")}</tbody></table></div></div>`;
 }
+/* Điểm cộng chuyên cần của cả lớp để gắn vào file Excel điểm (thống kê TX, sổ điểm): đọc điểm danh đã lưu rồi tính như bảng Tổng hợp.
+   Trả về null nếu lớp chưa có lịch học. Cột: cacCotCC() tiêu đề, dongCC(c, uid) giá trị (số, để hàng trống nếu em không có dữ liệu). */
+async function ddCongChuyenCan(l, uids) {
+  if (!l?.lich?.buoi?.length) return null;
+  const rec = await fbDb.collection("diemDanh").where("lop", "==", l.id).get(), cu = DD;
+  try {
+    DD = { l, hs: uids.map(uid => ({ uid })), rec: Object.fromEntries(rec.docs.map(x => [x.id, x.data()])), buoi: ddBuoi(l) };
+    const { bs, hang } = ddTongHop(), kq = {};
+    hang.forEach(h => { const sb = ddSoBang(h.u.uid), di = ddDiemDi(h), bg = lamTron2(sb * ddMucBang()); kq[h.u.uid] = { vang: h.vangSo, pt: h.vang, di, sb, bg, cong: lamTron2(di + bg) }; });
+    return { soBuoi: bs.length, kq };
+  } finally { DD = cu; }
+}
+const COT_CC = ["Số buổi lớp đã điểm danh", "Số buổi vắng (gồm phép, chưa đánh dấu)", "% vắng", "Cộng CC: đi học", "Số lần lên bảng", "Cộng CC: lên bảng", "TỔNG CỘNG CHUYÊN CẦN"];
+const dongCC = (c, uid) => { const k = c?.kq[uid]; return k ? [c.soBuoi, k.vang, k.pt, k.di, k.sb, k.bg, k.cong] : COT_CC.map(() => ""); };
 function ddXuat() {
   const { bs, hang } = ddTongHop(), o = s => `"${String(s ?? "").replace(/"/g, '""')}"`;
   const dong = [["STT", "Họ tên", "Mã SV", "Ngày sinh", ...bs.map(b => `${ddNgayVN(b.ngay)} ${b.s.bd || ""}`.trim()), "Có mặt", "Muộn", "Có phép", "Vắng", "% vắng (gồm có phép và buổi em chưa được đánh dấu; bỏ buổi cả lớp chưa điểm danh)", "Điểm cộng đi học", "Số lần lên bảng", "Điểm cộng lên bảng", "Tổng cộng chuyên cần"],

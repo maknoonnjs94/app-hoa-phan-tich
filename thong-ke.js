@@ -238,14 +238,15 @@ async function tkXuatTx() {
   const { co, dong } = tkTxTinh(); if (!co.length) return alert("Chưa chọn bài nào để tính điểm thường xuyên.");
   try { await napThuVienXlsx(); } catch (e) { return alert(e.message); }
   const r2 = x => x == null ? "" : Math.round(x * 100) / 100, ten = j => `B${j + 1}`, dsTen = a => a.map(ten).join(", ");
+  let cc = null; try { cc = await ddCongChuyenCan(TK.l, dong.map(r => r.u.uid)); } catch (e) { console.warn("chuyên cần", e); }
   const bai = [["Bài", "Tên bài", "Loại", "Ngày mở", "Tính vào TX"], ...TK.de.map((d, j) => [ten(j), d.ten || "", tkLoaiBai(d), new Date(d.moLuc).toLocaleDateString("vi-VN"), TK.txChon.has(j) ? "có" : TX_GIUA_KI.test(d.ten || "") ? "không (giữa kì)" : "không"])];
   const bang = [[`Điểm thường xuyên: ${TK.l.ten}`], [`Mỗi bài lấy điểm cao nhất của sinh viên. Ver 1 = trung bình 4 bài cao nhất, Ver 2 = trung bình 3 bài cao nhất. ${TK.txThieu0 ? "Thiếu bài tính 0 điểm." : "Thiếu bài thì chia cho số bài có."}`], [],
-    ["STT", "Họ và tên", "Mã SV", "Lớp / ngành", ...co.map(ten), "Số bài có điểm", "TX ver 1 (TB 4 bài cao nhất)", "TX ver 2 (TB 3 bài cao nhất)", "Bài tính ver 1", "Bài tính ver 2"],
-    ...dong.map((r, i) => [r.stt ?? i + 1, r.u.hoTen || "", r.u.maHS || "", r.u.nganh || "", ...co.map(j => r.v[j] ?? ""), r.so, r2(r.k4.tb), r2(r.k3.tb), dsTen(r.k4.top), dsTen(r.k3.top)])];
+    ["STT", "Họ và tên", "Mã SV", "Lớp / ngành", ...co.map(ten), "Số bài có điểm", "TX ver 1 (TB 4 bài cao nhất)", "TX ver 2 (TB 3 bài cao nhất)", "Bài tính ver 1", "Bài tính ver 2", ...(cc ? COT_CC : [])],
+    ...dong.map((r, i) => [r.stt ?? i + 1, r.u.hoTen || "", r.u.maHS || "", r.u.nganh || "", ...co.map(j => r.v[j] ?? ""), r.so, r2(r.k4.tb), r2(r.k3.tb), dsTen(r.k4.top), dsTen(r.k3.top), ...(cc ? dongCC(cc, r.u.uid) : [])])];
   const tk4 = tkThongKe(dong.map(r => r.k4.tb).filter(x => x != null)), tk3 = tkThongKe(dong.map(r => r.k3.tb).filter(x => x != null));
   const th = [["", "Số SV", "Trung bình", "Trung vị", "Độ lệch chuẩn", "Thấp nhất", "Cao nhất"], ...[["TX ver 1", tk4], ["TX ver 2", tk3]].map(([t, m]) => [t, m.n, r2(m.tb), r2(m.tv), r2(m.sd), r2(m.min), r2(m.max)])];
   const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(bang);
-  ws["!cols"] = [{ wch: 5 }, { wch: 26 }, { wch: 12 }, { wch: 16 }, ...co.map(() => ({ wch: 7 })), { wch: 10 }, { wch: 16 }, { wch: 16 }, { wch: 22 }, { wch: 22 }];
+  ws["!cols"] = [{ wch: 5 }, { wch: 26 }, { wch: 12 }, { wch: 16 }, ...co.map(() => ({ wch: 7 })), { wch: 10 }, { wch: 16 }, { wch: 16 }, { wch: 22 }, { wch: 22 }, ...(cc ? COT_CC.map(() => ({ wch: 14 })) : [])];
   XLSX.utils.book_append_sheet(wb, ws, "Điểm TX");
   const w2 = XLSX.utils.aoa_to_sheet(bai); w2["!cols"] = [{ wch: 6 }, { wch: 50 }, { wch: 10 }, { wch: 12 }, { wch: 16 }]; XLSX.utils.book_append_sheet(wb, w2, "Danh sách bài");
   const w3 = XLSX.utils.aoa_to_sheet(th); w3["!cols"] = [{ wch: 10 }, ...Array(6).fill({ wch: 14 })]; XLSX.utils.book_append_sheet(wb, w3, "Thống kê");
