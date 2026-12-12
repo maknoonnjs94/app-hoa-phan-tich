@@ -442,7 +442,7 @@ async function batDauBaiGiao(id) {
     if (!confirm(`${lamLai ? "Làm lại" : "Bắt đầu"} "${d.ten}"?\n\n${d.phut ? `• Thời gian: ${d.phut} phút, đồng hồ chỉ chạy từ lúc em bấm OK.${Math.floor((d.dongLuc - Date.now()) / 60000) < d.phut ? ` Vì bài đóng lúc ${gioVN(d.dongLuc)} nên em chỉ còn ${Math.max(0, Math.floor((d.dongLuc - Date.now()) / 60000))} phút.` : ""} Hệ thống tự đóng bài lúc ${gioVN(d.dongLuc)}.` : `• Không bấm giờ, nộp trước hạn ${gioVN(d.dongLuc)}.`}\n${cgl ? `• Bài làm toàn màn hình. Rời app sẽ bị ghi lại và báo giáo viên; rời đủ ${d.soLanRoi} lần bài bị khóa và tự nộp.\n• Mỗi lúc chỉ làm trên một máy.` : "• Có thể thoát ra xem lí thuyết rồi quay lại làm tiếp."}${lamLai ? `\n• Điểm lấy lần làm cao nhất.` : ""}`)) return;
     if (cgl) vaoToanManHinh();
     const phien = baiLam?.giao?.id === id ? baiLam.giao.phien : Math.random().toString(36).slice(2);
-    if (cu && !lamLai && cu.phien !== phien && Date.now() - (cu.capNhat || 0) < 60000)
+    if (cu && !lamLai && cu.phien !== phien && Date.now() - (cu.capNhat || 0) < 150000)
       return alert("Bài này đang được làm trên một máy khác. Chỉ được làm trên một máy. Nếu đó là máy của em, hãy đóng app ở máy kia, đợi 1 phút rồi thử lại.");
     if (!d.noiDung && !d.cau.every(x => CAU_THEO_ID[x])) return alert("Đề này được giao theo cách cũ. Nhờ giáo viên giao lại.");
     napNoiDung(d.noiDung);
@@ -464,25 +464,38 @@ async function batDauBaiGiao(id) {
   } catch (e) { alert(loiTk(e)); }
 }
 
-// Đồng bộ bài làm lên máy chủ (định kì + khi chọn đáp án) và giữ "phiên" để chặn làm trên 2 máy
-let henDongBo = null;
-async function dongBoBai() {
-  if (!dangGiao() || !fbDb || !tk.user) return;
+// Đồng bộ bài làm lên máy chủ và giữ "phiên" để chặn làm trên 2 máy.
+// Tiết kiệm hạn mức Firebase (gói miễn phí 20 nghìn ghi / 50 nghìn đọc mỗi ngày, 68 em làm 1 giờ từng chạm trần):
+//  • định kì 60 giây một lần (cũng là "nhịp tim" cho màn Theo dõi: quá 150 giây không thấy = mất kết nối);
+//  • chọn đáp án: gom lại 6 giây rồi ghi một lần, chỉ GHI, không đọc;
+//  • đọc máy chủ (GV thu bài? mở trên máy khác?) chỉ 1 trong 2 lần định kì, và ngay khi lệnh ghi bị từ chối.
+const NHIP_DONG_BO = 60000;
+let henDongBo = null, soLanDongBo = 0, dangDongBo = 0;
+async function kiemTraMayChu() {
+  const snap = await refBai(baiLam.giao.id).get();
+  if (snap.exists && snap.data().daNop) {   // giáo viên đã thu bài
+    Object.assign(baiLam.giao, { daGui: true, lyDo: snap.data().lyDo || "gv-thu" }); baiLam.ketThuc = snap.data().nopLuc || Date.now(); luuBaiLam();
+    thoatDangThi(); location.hash = "#/ket-qua"; setTimeout(() => alert("Giáo viên đã thu bài của em."), 50); return;
+  }
+  if (snap.exists && snap.data().phien !== baiLam.giao.phien) khoaVaThoat("Bài này vừa được mở trên máy khác. Máy này dừng làm bài.");
+}
+async function dongBoBai(chiGhi = false) {
+  if (!dangGiao() || !fbDb || !tk.user || Date.now() - dangDongBo < 30000) return;   // đang có lượt đồng bộ chưa xong thì không chồng thêm
+  dangDongBo = Date.now();
   try {
-    const snap = await refBai(baiLam.giao.id).get();
-    if (snap.exists && snap.data().daNop) {   // giáo viên đã thu bài
-      Object.assign(baiLam.giao, { daGui: true, lyDo: snap.data().lyDo || "gv-thu" }); baiLam.ketThuc = snap.data().nopLuc || Date.now(); luuBaiLam();
-      thoatDangThi(); location.hash = "#/ket-qua"; setTimeout(() => alert("Giáo viên đã thu bài của em."), 50); return;
-    }
-    if (snap.exists && snap.data().phien !== baiLam.giao.phien) { khoaVaThoat("Bài này vừa được mở trên máy khác. Máy này dừng làm bài."); return; }
+    if (!chiGhi && soLanDongBo++ % 2 === 0) { await kiemTraMayChu(); if (!dangGiao()) return; }
     await refBai(baiLam.giao.id).update({ chon: baiLam.chon, capNhat: Date.now(), roi: baiLam.giao.roi, dangRoi: roiLuc ? { luc: roiLuc, loai: roiLoai } : null });
-  } catch (e) { console.warn("đồng bộ", e); }
+  } catch (e) {
+    console.warn("đồng bộ", e);
+    if (e.code === "permission-denied" && dangGiao()) { try { await kiemTraMayChu(); } catch {} }   // ghi bị từ chối: có thể GV đã thu bài / bài bị khóa
+  } finally { dangDongBo = 0; }
 }
 function khoaVaThoat(tb) { baiLam = null; luuBaiLam(); thoatDangThi(); alert(tb); location.hash = "#/bai-duoc-giao"; }
-setInterval(() => { if (dangGiao() && location.hash.startsWith("#/lam-bai")) dongBoBai(); }, 15000);
+setInterval(() => { if (dangGiao() && location.hash.startsWith("#/lam-bai")) dongBoBai(); }, NHIP_DONG_BO);
 const chonGoc = chonPhuongAn;
-chonPhuongAn = function (j) { chonGoc(j); if (dangGiao()) { clearTimeout(henDongBo); henDongBo = setTimeout(dongBoBai, 2000); } };
+chonPhuongAn = function (j) { chonGoc(j); if (dangGiao()) { clearTimeout(henDongBo); henDongBo = setTimeout(() => dongBoBai(true), 6000); } };
 
+let soLanGui = 0;
 async function guiBaiGiao() {
   if (!baiLam?.giao || !baiLam.ketThuc || baiLam.giao.daGui) return;
   const lyDo = baiLam.giao.lyDo || (baiLam.ketThuc - baiLam.batDau >= baiLam.hanGio - 1500 ? "het-gio" : "");
@@ -491,7 +504,7 @@ async function guiBaiGiao() {
     await refBai(baiLam.giao.id).update({ chon: baiLam.chon, roi: baiLam.giao.roi, daNop: true, nopLuc: baiLam.ketThuc, lyDo, lanNop, capNhat: Date.now() });
     baiLam.giao.daGui = true; baiLam.giao.lanNop = lanNop; luuBaiLam(); if (location.hash.startsWith("#/ket-qua")) hienManHinh();
   } catch (e) {
-    console.warn("nộp", e); setTimeout(guiBaiGiao, 15000);   // tự thử lại mỗi 15 giây: giáo viên gia hạn giờ đóng thì bài tự được gửi, miễn em còn mở app
+    console.warn("nộp", e); setTimeout(guiBaiGiao, Math.min(120000, 15000 * 2 ** Math.min(soLanGui++, 3)));   // tự thử lại 15, 30, 60, 120 giây…: giáo viên gia hạn giờ đóng thì bài tự được gửi, miễn em còn mở app
     if (baiLam?.giao && baiLam.giao.loiGui !== e.code) { baiLam.giao.loiGui = e.code || "loi"; luuBaiLam(); if (location.hash.startsWith("#/ket-qua")) hienManHinh(); }
   }
 }
@@ -568,6 +581,17 @@ function tiengBao() {   // đúng 3 tiếng "ting" rồi ngắt; đang kêu thì
    Nghe baiNop của các bài đang mở (mọi màn hình). Có em vừa rời app (dangRoi) hoặc thêm một lần vi phạm (roi):
    kêu "ting ting" và hiện tên em ngay trên đầu màn hình. */
 let huyCanhBaoGV = [], hienDeGV = [], nhoCanhBao = {};
+/* Một đăng ký nghe baiNop cho mỗi đề, dùng chung cho cảnh báo toàn cục và màn Theo dõi (trước đây mỗi nơi tự nghe → mọi lượt ghi của SV bị tính đọc 2 lần). */
+const NGHE_BAI = {};
+function ngheBaiNop(deId, cb) {
+  let n = NGHE_BAI[deId];
+  if (!n) {
+    n = NGHE_BAI[deId] = { snap: null, ds: new Set(), huy: null };
+    n.huy = fbDb.collection("baiNop").where("deGiaoId", "==", deId).onSnapshot(snap => { n.snap = snap; [...n.ds].forEach(f => f(snap)); }, e => { delete NGHE_BAI[deId]; [...n.ds].forEach(f => f(null, e)); });
+  }
+  n.ds.add(cb); if (n.snap) cb(n.snap);   // người đến sau nhận ngay bản mới nhất, không tốn thêm lượt đọc
+  return () => { n.ds.delete(cb); if (!n.ds.size) { n.huy(); delete NGHE_BAI[deId]; } };
+}
 const lucBaoCuoi = {};
 function hienCanhBaoGV(u, b, de, kieu) {
   const kh = b.deGiaoId + "_" + b.uid;
@@ -617,11 +641,11 @@ async function batCanhBaoGV() {
     const khoa = tk.user.uid + ":" + ds.map(d => d.id).sort().join(",");
     if (khoa === idCanhBao) return;   // vẫn đúng các bài đang mở → giữ nguyên đăng ký, không bỏ sót sự kiện
     huyCanhBaoGV.forEach(f => f()); huyCanhBaoGV = []; nhoCanhBao = {}; idCanhBao = khoa;
-    ds.forEach(de => huyCanhBaoGV.push(fbDb.collection("baiNop").where("deGiaoId", "==", de.id).onSnapshot(snap => xuLyThayDoiBai(de, snap), () => {})));
+    ds.forEach(de => huyCanhBaoGV.push(ngheBaiNop(de.id, snap => { if (snap) xuLyThayDoiBai(de, snap); })));
   } catch (e) { console.warn("cảnh báo GV", e); }
 }
 window.addEventListener("tk-san", batCanhBaoGV);
-setInterval(() => { if (laGVtk() && !document.hidden) batCanhBaoGV(); }, 300000);   // làm mới danh sách bài đang mở mỗi 5 phút
+setInterval(() => { if (laGVtk() && !document.hidden) batCanhBaoGV(); }, 900000);   // làm mới danh sách bài đang mở mỗi 15 phút (bài mới giao thì nghe ngay)
 /* ---------- Theo dõi trực tiếp (GV): trạng thái từng em rõ ràng, lọc theo trạng thái, tìm tên / mã, ưu tiên em cần chú ý ---------- */
 const TD = { ma: "", loc: "", tu: "", sap: "uu-tien", bai: {}, hs: [], d: null, id: "", stt: {}, timer: null };
 const TD_TT = { ngoai: ["🚨", "Ở ngoài app", "do"], khoa: ["🔒", "Bị khóa", "do"], mat: ["⚪", "Mất kết nối", "xam"], lam: ["✍️", "Đang làm", "xanh-d"], chua: ["⬜", "Chưa vào bài", "xam"], nop: ["✅", "Đã nộp", "xanh"], thu: ["📥", "GV đã thu", "xanh"] };
@@ -631,7 +655,7 @@ function tdTrangThai(b) {
   if (!b) return "chua";
   if (b.daNop) return b.lyDo === "roi-app" ? "khoa" : b.lyDo === "gv-thu" ? "thu" : "nop";
   if (b.dangRoi) return "ngoai";
-  return Date.now() - (b.capNhat || 0) < 45000 ? "lam" : "mat";
+  return Date.now() - (b.capNhat || 0) < 150000 ? "lam" : "mat";   // nhịp đồng bộ của SV là 60 giây
 }
 const TD_UU_TIEN = { ngoai: 0, khoa: 1, mat: 2, lam: 3, chua: 4, thu: 5, nop: 6 };
 MAN_HINH["/theo-doi"] = {
@@ -657,13 +681,14 @@ MAN_HINH["/theo-doi"] = {
         <div id="td-chip" class="chip-hang td-chip"></div><p class="ghi-chu" id="td-dem"></p><div id="td-ds"></div>
         <div class="nut-hang"><button class="btn phu" onclick="tiengBao()">🔔 Thử / bật âm thanh</button></div>`;
       let lanDau = true;
-      const huySnap = fbDb.collection("baiNop").where("deGiaoId", "==", id).onSnapshot(snap => {
+      const huySnap = ngheBaiNop(id, (snap, e) => {
+        if (e) { v.innerHTML = `<div class="trong">${loiTk(e)}</div>`; return; }
         if (!document.getElementById("td-ds")) return;
         TD.bai = Object.fromEntries(snap.docs.map(x => [x.data().uid, x.data()])); const bg = Date.now(); let moi = false;
         hs.forEach(u => { const n = TD.bai[u.uid]?.roi?.length || 0; if (!lanDau && n > (daThay[u.uid] || 0)) { moi = true; u.moi = bg; } daThay[u.uid] = n; });
         if (moi && !huyCanhBaoGV.length) tiengBao();   // cảnh báo toàn cục đã kêu rồi thì màn này chỉ tô đỏ
         lanDau = false; tdVe();
-      }, e => { v.innerHTML = `<div class="trong">${loiTk(e)}</div>`; });
+      });
       clearInterval(TD.timer); TD.timer = setInterval(() => document.getElementById("td-ds") ? tdVe() : clearInterval(TD.timer), 15000);   // làm tươi “mất kết nối / x phút trước” khi không có thay đổi mới
       huyTheoDoi = () => { huySnap(); clearInterval(TD.timer); };
     } catch (e) { v.innerHTML = `<div class="trong">${loiTk(e)}</div>`; }
