@@ -8,7 +8,7 @@
    (3) mỗi HS một thứ tự câu và phương án; (4) chặn bôi đen, sao chép; (5) toàn màn hình;
    (6) một bài chỉ làm trên một máy tại một thời điểm.
    ========================================================= */
-const BAN_APP = "v223";   // tăng cùng PHIEN_BAN trong sw.js
+const BAN_APP = "v224";   // tăng cùng PHIEN_BAN trong sw.js
 const laGVtk = () => ["gv", "qtv"].includes(tk.hoSo?.vaiTro) && !tk.hoSo?.khoa;
 const laHStk = () => tk.hoSo?.vaiTro === "hs" && !tk.hoSo?.khoa;
 const gioVN = ms => new Date(ms).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
@@ -249,7 +249,7 @@ const chamBai = b => [b, ...(b.lichSu || []).filter(l => l.cau && l.chon)]
 const chamLan = (deGiaoId, b) => {
   const dm = DIEM_DE[deGiaoId] || {}, ds = b.cau || [], p = c => dm[c.id] ?? 1;
   let tong = 0, dat = 0, dung = 0;
-  ds.forEach((c, i) => { const x = p(c); tong += x; if (CAU_THEO_ID[c.id] && b.chon[i] === dapAnHienThi(c)) { dat += x; dung++; } });
+  ds.forEach((c, i) => { const x = p(c); tong += x; if (b.chon[i] === dapAnDung(deGiaoId, c)) { dat += x; dung++; } });
   const deu = ds.every(c => p(c) === p(ds[0]));
   return { dung, diem: !ds.length || !tong ? 0 : deu ? Math.round(dung / ds.length * 100) / 10 : Math.round(dat / tong * 1000) / 100 };
 };
@@ -421,14 +421,24 @@ const refBai = id => fbDb.collection("baiNop").doc(`${id}_${tk.user.uid}`);
 const lucDapAn = d => d.dapAnLuc ?? d.dongLuc;
 const moDapAn = (d, b) => !!b && (Date.now() > lucDapAn(d) || (d.hienDapAn === "sau-nop" && b.lanNop > 0));
 const napNoiDung = nd => (nd || []).forEach(c => { if (!CAU_THEO_ID[c.id]) CAU_THEO_ID[c.id] = { ...c }; });
-// Tải đáp án của một đề giao (GV: luôn được; HS: sau giờ đóng) và gắn vào câu để chấm, xem lời giải
+/* Đáp án / nội dung lưu RIÊNG theo từng đề giao. Không ghi đè lên CAU_THEO_ID (kho dùng chung): trước đây đề giao sau,
+   dùng lại câu đã đổi thứ tự phương án, ghi đè đáp án của bài cũ làm sổ điểm chấm sai. */
+const DAP_AN_DE = {}, NOI_DUNG_DE = {}, LOI_GIAI_DE = {};
+// Câu đúng như lúc giao đề đó: nội dung, thứ tự phương án, đáp án
+const cauDe = (deId, qid) => {
+  const goc = CAU_THEO_ID[qid], nd = NOI_DUNG_DE[deId]?.[qid]; if (!goc && !nd) return null;
+  const lg = LOI_GIAI_DE[deId]?.[qid];
+  return { ...goc, ...nd, ...DAP_AN_DE[deId]?.[qid], ...(lg !== undefined ? { loiGiaiGiao: lg } : {}) };
+};
+const dapAnDung = (deId, c) => c.thuTu.indexOf(CHU.indexOf(cauDe(deId, c.id)?.dapAn));   // vị trí đúng sau khi xáo (-1 nếu chưa có đáp án)
+// Tải đáp án của một đề giao (GV: luôn được; HS: sau giờ đóng) để chấm, xem lời giải
 async function taiDapAn(d, id) {
   napNoiDung(d.noiDung);
+  NOI_DUNG_DE[id] = Object.fromEntries((d.noiDung || []).map(c => [c.id, c]));
   const s = await fbDb.collection("dapAnDe").doc(id).get();
-  if (s.exists) DIEM_DE[id] = s.data().diemCau || null;
-  if (s.exists) Object.entries(s.data().cau).forEach(([k, v]) => { if (CAU_THEO_ID[k]) Object.assign(CAU_THEO_ID[k], v); });
+  if (s.exists) { DIEM_DE[id] = s.data().diemCau || null; DAP_AN_DE[id] = s.data().cau || {}; }
   // lời giải: chỉ đọc được khi GV đã mở (luật Firestore); không được thì bỏ qua
-  try { const lg = await fbDb.collection("loiGiaiDe").doc(id).get(); if (lg.exists) Object.entries(lg.data().cau).forEach(([k, v]) => { if (CAU_THEO_ID[k]) CAU_THEO_ID[k].loiGiaiGiao = v; }); } catch {}
+  try { const lg = await fbDb.collection("loiGiaiDe").doc(id).get(); if (lg.exists) LOI_GIAI_DE[id] = lg.data().cau; } catch {}
   return s.exists;
 }
 if (baiLam?.giao?.noiDung) napNoiDung(baiLam.giao.noiDung);
@@ -543,8 +553,8 @@ MAN_HINH["/xem-dap-an"] = {
       v.innerHTML = lamToan(`<div class="the-trang"><b>${hoa(d.ten)}</b><p>${hoa(b.hoTen)} · ${dung}/${b.cau.length} câu đúng · <b>${diemVN(diem)} điểm</b></p>
         <button class="btn phu" onclick="window.print()">🖨 In / lưu PDF</button></div>
         ${b.cau.map((c, i) => {
-          const goc = CAU_THEO_ID[c.id]; if (!goc) return "";
-          const chon = b.chon[i], dungVT = dapAnHienThi(c), tt = chon === null ? "bo" : chon === dungVT ? "dung" : "sai";
+          const goc = cauDe(id, c.id); if (!goc) return "";
+          const chon = b.chon[i], dungVT = dapAnDung(id, c), tt = chon === null ? "bo" : chon === dungVT ? "dung" : "sai";
           return `<div class="the-trang xem-lai ${tt}"><b>Câu ${i + 1}: ${chon === null ? "bỏ trống" : "chọn " + CHU[chon]} · đáp án ${CHU[dungVT]} ${tt === "dung" ? "✓" : tt === "sai" ? "✗" : ""}</b>
             ${goc.dan ? `<div class="de-dan">${goc.dan}</div>` : ""}<div class="de-cau">${goc.de}</div>${bangTin(goc)}
             <div class="phuong-an">${c.thuTu.map((k, j) => `<button disabled class="${j === dungVT ? "dung" : j === chon ? "sai" : "mo"}"><span class="chu">${CHU[j]}</span><span class="nd">${goc.phuongAn[k]}</span></button>`).join("")}</div>

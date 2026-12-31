@@ -49,8 +49,8 @@ MAN_HINH["/bai-lam"] = {
           Đã chọn ${b.chon.filter(x => x !== null).length}/${b.cau.length} câu${b.lichSu?.length ? ` · làm lại ${b.lichSu.length} lần` : ""}${b.moKhoa?.length ? ` · GV mở khóa ${b.moKhoa.length} lần` : ""}</p></div>
         ${b.roi?.length ? `<div class="the-trang"><b>⚠️ ${b.roi.length} lần vi phạm</b><p class="ghi-chu vp-ds">${b.roi.map(moTaRoi).join("<br>")}</p></div>` : ""}
         ${b.cau.map((c, i) => {
-          const goc = CAU_THEO_ID[c.id]; if (!goc) return "";
-          const chon = b.chon[i], dungVT = dapAnHienThi(c), tt = chon === null ? "bo" : chon === dungVT ? "dung" : "sai";
+          const goc = cauDe(id, c.id); if (!goc) return "";
+          const chon = b.chon[i], dungVT = dapAnDung(id, c), tt = chon === null ? "bo" : chon === dungVT ? "dung" : "sai";
           return `<details class="the-trang xem-lai ${tt}"><summary><span class="dau">${tt === "dung" ? "✓" : tt === "sai" ? "✗" : "–"}</span>
               <span>Câu ${i + 1}: ${chon === null ? "bỏ trống" : "chọn " + CHU[chon]} · đáp án ${CHU[dungVT]}</span></summary>
             ${goc.dan ? `<div class="de-dan">${goc.dan}</div>` : ""}<div class="de-cau">${goc.de}</div>${bangTin(goc)}

@@ -116,7 +116,7 @@ function tkPhanTich() {
   TK.hs.forEach((u, i) => ds.forEach(j => {
     if (!trongBai(TK.de[j], u)) return; const b = TK.bai[`${TK.de[j].id}_${u.uid}`]; if (!thamGiaBai(b)) { hs[i].vang++; return; }
     hs[i].lam++;
-    (b.cau || []).forEach((c, k) => { const q = CAU_THEO_ID[c.id]; if (!q) return; const dung = b.chon?.[k] === dapAnHienThi(c), key = tkKhoaNhom(q);
+    (b.cau || []).forEach((c, k) => { const q = CAU_THEO_ID[c.id]; if (!q) return; const dung = b.chon?.[k] === dapAnDung(b.deGiaoId, c), key = tkKhoaNhom(q);
       const x = hs[i].nhom[key] ||= { t: 0, d: 0 }, y = lop[key] ||= { t: 0, d: 0, yeu: 0 }; x.t++; y.t++; hs[i].t++; if (dung) { x.d++; y.d++; hs[i].d++; } });
   }));
   hs.forEach(h => Object.entries(h.nhom).forEach(([k, x]) => { if (x.t >= 2 && x.d / x.t * 100 < TK.do) lop[k].yeu++; }));

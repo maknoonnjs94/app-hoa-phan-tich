@@ -801,7 +801,8 @@ function veCau() {
   if (!khung || !baiLam) return;
   const tuan = kieuTuan(); if (tuan) khoiTaoLuot();
   if (tuan && baiLam.xemLai && !baiLam.dangSua) return veXemLai();
-  const i = baiLam.viTri, cau = baiLam.cau[i], goc = CAU_THEO_ID[cau.id];
+  const i = baiLam.viTri, cau = baiLam.cau[i];
+  const goc = { ...CAU_THEO_ID[cau.id], ...baiLam.giao?.noiDung?.find(x => x.id === cau.id) };   // bài được giao: nội dung lúc giao, khớp đáp án chấm
   const daChon = baiLam.chon[i];
   const hienDapAn = baiLam.cheDo === "luyen" && daChon !== null;   // chế độ luyện: chọn xong hiện đáp án
   const dung = dapAnHienThi(cau);
