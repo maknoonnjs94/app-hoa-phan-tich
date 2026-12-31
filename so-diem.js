@@ -104,7 +104,7 @@ MAN_HINH["/so-diem"] = {
       const hang = dsHS.map(u => { const o = de.map(d => o1(d, u)), co = o.filter(x => x.so != null);
         return { u, o, tb: co.length ? Math.round(co.reduce((t, x) => t + x.so, 0) / co.length * 100) / 100 : null, vang: o.filter(x => x.lop === "vang").length }; });
       soDiemHienTai = { lop: tenLopSd, de, hang, bai, l: dsLop.find(x => x.id === lop) };
-      v.innerHTML = de.length ? `<div class="nut-hang"><button class="btn" onclick="xuatSoDiem()">⬇ Tải sổ điểm Excel</button><button class="btn phu" onclick="kiemTraDapAn()">🔍 Kiểm tra đáp án các bài</button><button class="btn phu" onclick="xemThieuCauCuoi()">🧩 Tìm bài thiếu câu cuối</button></div><div id="kt-da"></div>
+      v.innerHTML = de.length ? `<div class="nut-hang"><button class="btn" onclick="xuatSoDiem()">⬇ Tải sổ điểm Excel</button><button class="btn phu" onclick="kiemTraDapAn()">🔍 Kiểm tra đáp án các bài</button><button class="btn phu" onclick="xemThieuCauCuoi()">🧩 Tìm bài có câu trống</button></div><div id="kt-da"></div>
         <p class="ghi-chu">${dsHS.length} học sinh · ${de.length} bài · bấm vào điểm để xem bài làm, sửa điểm. <span class="o-mau yeu">dưới 5</span> <span class="o-mau gioi">từ 8</span> ✎ đã sửa · ⚠ có vi phạm</p>
         <div class="the-trang bang-cuon so-diem"><table class="bang"><thead><tr><th>Học sinh</th>${de.map((d, k) => `<th title="${hoa(d.ten)}"><a class="lien-ket" href="#/bang-diem?id=${d.id}">Bài ${k + 1}</a><small>${new Date(d.moLuc).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}${d.daChot ? " 🔒" : ""}</small></th>`).join("")}<th>TB</th></tr></thead><tbody>
           ${hang.map(h => `<tr><td><span class="ten-anh">${anhDaiDien(h.u, 24)}<span>${hoa(h.u.hoTen)}<small>${hoa(h.u.maHS || "")}${h.u.nganh ? " · " + hoa(h.u.nganh) : ""}</small></span></span></td>
@@ -146,38 +146,38 @@ async function suaDapAnLuu(i) {
     ghiNhatKy("sua-dap-an", `câu ${x.nd.id}`, x.d.ten); hienManHinh();
   } catch (e) { alert(loiTk(e)); }
 }
-/* Bài kiểm tra trống liền mạch ở CUỐI (theo thứ tự em nhìn thấy): dấu hiệu đáp án chưa lên được máy chủ (vd hết hạn mức Firebase).
+/* Bài kiểm tra có câu trống, ở cuối HOẶC ở giữa (bỏ qua rồi làm lại ở màn Xem lại mà phần làm lại chưa lên được máy chủ, vd hết hạn mức Firebase).
    "Nghi lỗi" = máy chủ chưa từng nhận lệnh nộp, hoặc bài do GV thu; em tự nộp / hết giờ tự nộp thì máy đã gửi đủ đáp án trên máy → trống là em bỏ trống. */
 function timThieuCauCuoi() {
   const { de, hang, bai } = soDiemHienTai, ds = [], lam2 = x => Math.round(x * 100) / 100;
   de.forEach((d, k) => { if (d.loai === "bai-tap") return; hang.forEach(({ u }) => {
     const b = bai[`${d.id}_${u.uid}`]; if (!b?.cau?.length) return;
     const n = b.cau.length, chon = b.chon || []; let da = n; while (da > 0 && (chon[da - 1] ?? null) === null) da--;
-    if (da === n) return;
+    const trong = b.cau.map((c, i) => (chon[i] ?? null) === null ? i + 1 : 0).filter(Boolean); if (!trong.length) return;
     const dm = DIEM_DE[d.id], p = c => dm?.[c.id] ?? 1, tong = b.cau.reduce((t, c) => t + p(c), 0);
     const diemCau = loc => b.cau.reduce((t, c, i) => t + (loc(i) ? p(c) : 0), 0) / tong * 10;
     const traLoi = diemCau(i => (chon[i] ?? null) !== null);
-    ds.push({ bai: k + 1, ten: d.ten, u, b, n, da, nghi: !b.daNop || b.lyDo === "gv-thu",
+    ds.push({ bai: k + 1, ten: d.ten, u, b, n, da, trong, nghi: !b.daNop || b.lyDo === "gv-thu",
       nop: !b.daNop ? "máy chủ chưa nhận lệnh nộp" : b.lyDo === "gv-thu" ? "GV thu bài" : b.lyDo === "roi-app" ? "tự nộp vì rời app" : b.lyDo === "het-gio" ? "hết giờ tự nộp" : "em tự nộp",
-      diem: diemCuoi(b), diemThieu: lam2(diemCau(i => i >= da)), quyDoi: traLoi > 0 ? lam2(Math.min(10, chamBai(b).diem / traLoi * 10)) : null });
+      diem: diemCuoi(b), diemThieu: lam2(diemCau(i => (chon[i] ?? null) === null)), quyDoi: traLoi > 0 ? lam2(Math.min(10, chamBai(b).diem / traLoi * 10)) : null });
   }); });
-  return ds.sort((a, b) => b.nghi - a.nghi || a.bai - b.bai || (b.n - b.da) - (a.n - a.da));
+  return ds.sort((a, b) => b.nghi - a.nghi || a.bai - b.bai || b.trong.length - a.trong.length);
 }
 function xemThieuCauCuoi() {
   const o = document.getElementById("kt-da"); if (!o) return;
   const ds = timThieuCauCuoi(), nghi = ds.filter(x => x.nghi);
   const theoBai = [...new Set(nghi.map(x => x.bai))].map(k => `Bài ${k}: ${nghi.filter(x => x.bai === k).length}`).join(" · ");
-  const the = x => `<div class="the-trang"><b>${hoa(x.u.hoTen)}</b> <small class="ghi-chu">${hoa(x.u.maHS || "")}</small><p class="ghi-chu">Bài ${x.bai}: ${x.da ? `máy chủ ghi đến câu ${x.da}/${x.n}, trống từ câu ${x.da + 1}` : `không ghi được câu nào (0/${x.n})`} · ${x.nop} · cập nhật cuối ${x.b.capNhat ? gioVN(x.b.capNhat) : "?"}<br>Điểm ${diemVN(x.diem)} · các câu trống đáng ${diemVN(x.diemThieu)} đ${x.quyDoi != null ? ` · quy theo câu đã làm: ${diemVN(x.quyDoi)}` : ""}</p></div>`;
-  o.innerHTML = `<div class="the-trang"><b>🧩 ${nghi.length} bài nghi mất đáp án do lỗi (${new Set(nghi.map(x => x.u.uid)).size} sinh viên)</b><p class="ghi-chu">${theoBai || "Không có."}<br>Ngoài ra ${ds.length - nghi.length} bài trống câu cuối nhưng đã nộp bình thường.</p>
+  const the = x => `<div class="the-trang"><b>${hoa(x.u.hoTen)}</b> <small class="ghi-chu">${hoa(x.u.maHS || "")}</small><p class="ghi-chu">Bài ${x.bai}: ${x.da ? `trống ${x.trong.length}/${x.n} câu (câu ${x.trong.join(", ")})` : `không ghi được câu nào (0/${x.n})`} · ${x.nop} · cập nhật cuối ${x.b.capNhat ? gioVN(x.b.capNhat) : "?"}<br>Điểm ${diemVN(x.diem)} · các câu trống đáng ${diemVN(x.diemThieu)} đ${x.quyDoi != null ? ` · quy theo câu đã làm: ${diemVN(x.quyDoi)}` : ""}</p></div>`;
+  o.innerHTML = `<div class="the-trang"><b>🧩 ${nghi.length} bài nghi mất đáp án do lỗi (${new Set(nghi.map(x => x.u.uid)).size} sinh viên)</b><p class="ghi-chu">${theoBai || "Không có."}<br>Ngoài ra ${ds.length - nghi.length} bài có câu trống nhưng đã nộp bình thường (máy em đã gửi đủ, thường là em bỏ trống thật).</p>
       ${ds.length ? `<button class="btn full" onclick="taiThieuCauCuoi()">⬇ Tải danh sách này</button>` : ""}</div>` + nghi.map(the).join("")
     + (ds.length > nghi.length ? `<details class="tuy-chon"><summary>Bài đã nộp bình thường (${ds.length - nghi.length})</summary>${ds.filter(x => !x.nghi).map(the).join("")}</details>` : "");
 }
 function taiThieuCauCuoi() {
   const o = s => `"${String(s ?? "").replace(/"/g, '""')}"`, so = x => x == null ? "" : diemVN(x);
-  const dong = [["Nhóm", "Bài", "Tên bài", "Họ tên", "Mã SV", "Câu cuối máy chủ ghi", "Tổng số câu", "Cách nộp", "Cập nhật cuối", "Điểm hiện tại", "Điểm các câu trống", "Quy theo câu đã làm"],
-    ...timThieuCauCuoi().map(x => [x.nghi ? "nghi lỗi" : "nộp bình thường", x.bai, x.ten, x.u.hoTen, x.u.maHS, x.da, x.n, x.nop, x.b.capNhat ? gioVN(x.b.capNhat) : "", so(x.diem), so(x.diemThieu), so(x.quyDoi)])];
+  const dong = [["Nhóm", "Bài", "Tên bài", "Họ tên", "Mã SV", "Câu cuối máy chủ ghi", "Tổng số câu", "Số câu trống", "Các câu trống", "Cách nộp", "Cập nhật cuối", "Điểm hiện tại", "Điểm các câu trống", "Quy theo câu đã làm"],
+    ...timThieuCauCuoi().map(x => [x.nghi ? "nghi lỗi" : "nộp bình thường", x.bai, x.ten, x.u.hoTen, x.u.maHS, x.da, x.n, x.trong.length, x.trong.join(" "), x.nop, x.b.capNhat ? gioVN(x.b.capNhat) : "", so(x.diem), so(x.diemThieu), so(x.quyDoi)])];
   const blob = new Blob(["﻿" + dong.map(r => r.map(o).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `Bai thieu cau cuoi - ${soDiemHienTai.lop}.csv`; a.click();
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `Bai co cau trong - ${soDiemHienTai.lop}.csv`; a.click();
 }
 async function xuatSoDiem() {
   const { lop, de, hang, l } = soDiemHienTai, o = s => `"${String(s ?? "").replace(/"/g, '""')}"`;
