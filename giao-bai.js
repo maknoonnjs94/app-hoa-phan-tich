@@ -8,7 +8,7 @@
    (3) mỗi HS một thứ tự câu và phương án; (4) chặn bôi đen, sao chép; (5) toàn màn hình;
    (6) một bài chỉ làm trên một máy tại một thời điểm.
    ========================================================= */
-const BAN_APP = "v227";   // tăng cùng PHIEN_BAN trong sw.js
+const BAN_APP = "v228";   // tăng cùng PHIEN_BAN trong sw.js
 const laGVtk = () => ["gv", "qtv"].includes(tk.hoSo?.vaiTro) && !tk.hoSo?.khoa;
 const laHStk = () => tk.hoSo?.vaiTro === "hs" && !tk.hoSo?.khoa;
 const gioVN = ms => new Date(ms).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
@@ -461,8 +461,10 @@ async function batDauBaiGiao(id) {
     let cau = lamLai ? null : cu?.cau;
     if (!cau) { const m = taoMaDe(dsGoc, 1, true, true, hatTu(tk.user.uid + id + (cu?.lanNop || 0)))[0]; cau = m.thuTu.map(i => ({ id: dsGoc[i], thuTu: m.pa[i] })); }
     const batDau = lamLai ? Date.now() : cu?.batDau || Date.now(), roi = lamLai ? [] : cu?.roi || [];
+    // Làm tiếp: đáp án còn trên máy này (cùng lượt làm, máy này ghi lần cuối) được ưu tiên hơn bản trên máy chủ — bản máy chủ có thể cũ (mất mạng, hết hạn mức)
+    const trenMay = !lamLai && cu && baiLam?.giao?.id === id && baiLam.giao.phien === cu.phien && baiLam.batDau === cu.batDau && JSON.stringify(baiLam.cau) === JSON.stringify(cau) ? baiLam.chon : null;
     const bai = { deGiaoId: id, uid: tk.user.uid, hoTen: tk.hoSo.hoTen, maHS: tk.hoSo.maHS || "", lop: d.lop, cau,
-      chon: lamLai ? cau.map(() => null) : cu?.chon || cau.map(() => null), batDau, capNhat: Date.now(), phien, roi, daNop: false, lanNop: cu?.lanNop || 0,
+      chon: lamLai ? cau.map(() => null) : cau.map((_, i) => trenMay?.[i] ?? cu?.chon?.[i] ?? null), batDau, capNhat: Date.now(), phien, roi, daNop: false, lanNop: cu?.lanNop || 0,
       ...(phienBan ? { maDe: phienBan.ma } : {}),
       ...(lamLai ? { lichSu: [...(cu.lichSu || []), { lan: cu.lanNop || 1, nopLuc: cu.nopLuc || 0, soCau: cu.cau?.length || 0, cau: cu.cau || [], chon: cu.chon || [] }] } : {}) };
     await refBai(id).set(bai, lamLai || !cu ? undefined : { merge: true });
