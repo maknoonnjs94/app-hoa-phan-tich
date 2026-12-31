@@ -52,7 +52,7 @@ MAN_HINH["/bai-lam"] = {
           const goc = cauDe(id, c.id); if (!goc) return "";
           const chon = b.chon[i], dungVT = dapAnDung(id, c), tt = chon === null ? "bo" : chon === dungVT ? "dung" : "sai";
           return `<details class="the-trang xem-lai ${tt}"><summary><span class="dau">${tt === "dung" ? "✓" : tt === "sai" ? "✗" : "–"}</span>
-              <span>Câu ${i + 1}: ${chon === null ? "bỏ trống" : "chọn " + CHU[chon]} · đáp án ${CHU[dungVT]}</span></summary>
+              <span>Câu ${i + 1}: ${chon === null ? "bỏ trống" : "chọn " + CHU[chon]} · đáp án ${CHU[dungVT]} · ${diemVN(Math.round((DIEM_DE[id]?.[c.id] ?? 1) / b.cau.reduce((t, y) => t + (DIEM_DE[id]?.[y.id] ?? 1), 0) * 1000) / 100)} đ</span></summary>
             ${goc.dan ? `<div class="de-dan">${goc.dan}</div>` : ""}<div class="de-cau">${goc.de}</div>${bangTin(goc)}
             <div class="phuong-an">${c.thuTu.map((k, j) => `<button disabled class="${j === dungVT ? "dung" : j === chon ? "sai" : "mo"}"><span class="chu">${CHU[j]}</span><span class="nd">${goc.phuongAn[k]}</span></button>`).join("")}</div>
             <div class="loi-giai"><b>Lời giải</b><div>${goc.loiGiai || ""}</div></div></details>`;
@@ -104,7 +104,7 @@ MAN_HINH["/so-diem"] = {
       const hang = dsHS.map(u => { const o = de.map(d => o1(d, u)), co = o.filter(x => x.so != null);
         return { u, o, tb: co.length ? Math.round(co.reduce((t, x) => t + x.so, 0) / co.length * 100) / 100 : null, vang: o.filter(x => x.lop === "vang").length }; });
       soDiemHienTai = { lop: tenLopSd, de, hang, l: dsLop.find(x => x.id === lop) };
-      v.innerHTML = de.length ? `<div class="nut-hang"><button class="btn" onclick="xuatSoDiem()">⬇ Tải sổ điểm Excel</button></div>
+      v.innerHTML = de.length ? `<div class="nut-hang"><button class="btn" onclick="xuatSoDiem()">⬇ Tải sổ điểm Excel</button><button class="btn phu" onclick="kiemTraDapAn()">🔍 Kiểm tra đáp án các bài</button></div><div id="kt-da"></div>
         <p class="ghi-chu">${dsHS.length} học sinh · ${de.length} bài · bấm vào điểm để xem bài làm, sửa điểm. <span class="o-mau yeu">dưới 5</span> <span class="o-mau gioi">từ 8</span> ✎ đã sửa · ⚠ có vi phạm</p>
         <div class="the-trang bang-cuon so-diem"><table class="bang"><thead><tr><th>Học sinh</th>${de.map((d, k) => `<th title="${hoa(d.ten)}"><a class="lien-ket" href="#/bang-diem?id=${d.id}">Bài ${k + 1}</a><small>${new Date(d.moLuc).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}${d.daChot ? " 🔒" : ""}</small></th>`).join("")}<th>TB</th></tr></thead><tbody>
           ${hang.map(h => `<tr><td><span class="ten-anh">${anhDaiDien(h.u, 24)}<span>${hoa(h.u.hoTen)}<small>${hoa(h.u.maHS || "")}${h.u.nganh ? " · " + hoa(h.u.nganh) : ""}</small></span></span></td>
@@ -116,6 +116,36 @@ MAN_HINH["/so-diem"] = {
     } catch (e) { (v || o).innerHTML = `<div class="trong">${loiTk(e)}</div>`; }
   },
 };
+/* Kiểm tra đáp án đã lưu của các bài giao: so với đáp án trong kho THEO NỘI DUNG phương án (không theo chữ A/B/C/D).
+   Trước v224, đề giao sau khi vừa xem sổ điểm có thể lấy nhầm chữ đáp án của đề khác → cả lớp bị chấm sai câu đó. */
+let lechHienTai = [];
+function timDapAnLech(de) {
+  const ds = [];
+  de.forEach((d, k) => (d.noiDung || []).forEach(nd => {
+    const goc = CAU_THEO_ID[nd.id], luu = DAP_AN_DE[d.id]?.[nd.id]?.dapAn; if (!goc?.dapAn || !luu) return;
+    const vt = nd.phuongAn.indexOf(goc.phuongAn[CHU.indexOf(goc.dapAn)]);
+    if (vt >= 0 && CHU[vt] !== luu) ds.push({ d, k, nd, luu, dung: CHU[vt] });
+  }));
+  return ds;
+}
+function kiemTraDapAn() {
+  const o = document.getElementById("kt-da"); if (!o) return;
+  if (!KHO_KHOA.mo) { o.innerHTML = `<div class="the-trang">Cần <a href="#/kho-cau-hoi">mở kho câu hỏi</a> trên máy này trước khi kiểm tra.</div>`; return; }
+  lechHienTai = timDapAnLech(soDiemHienTai.de);
+  if (!lechHienTai.length) { o.innerHTML = `<div class="the-trang"><b>✅ Không thấy đáp án lưu nào lệch với kho.</b></div>`; return; }
+  o.innerHTML = lamToan(`<div class="the-trang"><b>⚠ ${lechHienTai.length} câu đang chấm theo đáp án khác đáp án trong kho</b><p class="ghi-chu">Đọc từng câu; nếu đáp án kho đúng thì bấm “Chấm lại”. Bài đã chốt điểm cần bấm “Chốt lại điểm” sau đó.</p></div>`
+    + lechHienTai.map((x, i) => `<div class="the-trang"><b>Bài ${x.k + 1}: ${hoa(x.d.ten)}</b> <small class="ghi-chu">mã câu ${hoa(x.nd.id)}</small>
+      ${x.nd.dan ? `<div class="de-dan">${x.nd.dan}</div>` : ""}<div class="de-cau">${x.nd.de}</div>${bangTin(x.nd)}
+      <p>Đang chấm là đúng: <b>${x.nd.phuongAn[CHU.indexOf(x.luu)]}</b></p><p>Đáp án trong kho: <b>${x.nd.phuongAn[CHU.indexOf(x.dung)]}</b></p>
+      <button class="btn full" onclick="suaDapAnLuu(${i})">Chấm lại theo đáp án kho</button></div>`).join(""));
+}
+async function suaDapAnLuu(i) {
+  const x = lechHienTai[i]; if (!x || !confirm(`Chấm lại Bài ${x.k + 1}, câu ${x.nd.id} theo đáp án trong kho? Điểm của mọi sinh viên làm bài này sẽ tính lại.`)) return;
+  try {
+    await fbDb.collection("dapAnDe").doc(x.d.id).update({ [`cau.${x.nd.id}.dapAn`]: x.dung });
+    ghiNhatKy("sua-dap-an", `câu ${x.nd.id}`, x.d.ten); hienManHinh();
+  } catch (e) { alert(loiTk(e)); }
+}
 async function xuatSoDiem() {
   const { lop, de, hang, l } = soDiemHienTai, o = s => `"${String(s ?? "").replace(/"/g, '""')}"`;
   let cc = null; try { cc = await ddCongChuyenCan(l, hang.map(h => h.u.uid)); } catch (e) { console.warn("chuyên cần", e); }   // điểm cộng chuyên cần lấy từ mục Điểm danh
